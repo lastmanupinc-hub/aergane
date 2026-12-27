@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Fetches what way W8 (learned reversal) runs on, each file against a SHA-256 fixed below, and lays it out for the
+# build. Nothing fetched here is written into the home: weights, runtime and the test pair are dependencies, as npm
+# packages are (F-0010, requirement 4; tandem/W8/facts).
+#
+#   projects/fishifry/fetch-w8
+#
+# What it makes (override the places by environment: FISHIFRY_TOOLCHAINS, default ~/toolchains):
+#   <toolchains>/w8-assets/app/    the files the app loads at run time; the build copies this folder to dist/w8/
+#       fal-local.onnx, fal-global.onnx   FALdetector (Wang, Wang, Owens, Zhang, Efros; Apache-2.0), converted here
+#       yunet.onnx                        YuNet face detector (Shiqi Yu; MIT)
+#       ort.wasm.min.mjs, ort-wasm-simd-threaded.mjs, ort-wasm-simd-threaded.wasm   onnxruntime-web (Microsoft; MIT)
+#       LICENSES.txt, manifest.json
+#   <toolchains>/w8-assets/test/   the pair the tests measure on (FALdetector's own examples), decoded to RGBA
+#
+# The conversion from the authors' PyTorch checkpoints to ONNX runs here (torch, CPU). The checkpoints are in
+# PyTorch's old pickle format, which torch reads only with weights_only=False; that executes what the pickle names.
+# The files are fixed by SHA-256, and those bytes were read with pickletools before use: they import only
+# collections.OrderedDict, torch.FloatStorage, torch.LongStorage and torch._utils._rebuild_tensor_v2.
+set -euo pipefail
+
+TOOLCHAINS="${FISHIFRY_TOOLCHAINS:-$HOME/toolchains}"
+DL="$TOOLCHAINS/downloads/W8"
+VENV="$TOOLCHAINS/w8-venv"
+OUT="$TOOLCHAINS/w8-assets"
+
+# ---- fixed versions and checksums -------------------------------------------------------------------------
+FAL_COMMIT=64e44e868fcb213da264a616b89d87ec27116049
+FAL_RAW="https://raw.githubusercontent.com/PeterWang512/FALdetector/$FAL_COMMIT"
+TORCH_VERSION='2.16.0+cpu'
+ONNX_VERSION='1.24.0'
+PILLOW_VERSION='13.0.0'                  # decodes the test pair only; nothing of it ships
+ORT_VERSION='1.31.1'
+
+# name | address | SHA-256
+FILES=(
+  "faldetector/local.pth|https://www.dropbox.com/s/pby9dhpr6cqziyl/local.pth?dl=1|f4413d59e61f6ecb2960263385e3b17e248acd3d1db4575666c0a02d121c7aaa"
+  "faldetector/global.pth|https://www.dropbox.com/s/rb8zpvrbxbbutxc/global.pth?dl=1|aeaf8e135c018fb5298c0ed3d2fc47b39dd656708463f86713187ca62bb9586d"
+  "faldetector-src/networks/drn.py|$FAL_RAW/networks/drn.py|52f3c069f95662a2be61b23a95952de9071a221ce4e819d977a3eadd4160e038"
+  "faldetector-src/networks/drn_seg.py|$FAL_RAW/networks/drn_seg.py|3a9de10a187d278d362b4b3c4667ef4dafb3ad9b36f4fe9e99b5b75a75fd2de0"
+  "licenses/faldetector-LICENSE|$FAL_RAW/LICENSE|b111ee3bf1f98f978c6a4b803d1eed2f6ca1e05eb4e73e5f89953fa9781b93b3"
+  "fal-examples/original.jpg|$FAL_RAW/examples/original.jpg|80bd644a0ef6ede5164393589f81a880d829ff3f429106c10023969e24fea381"
+  "fal-examples/modified.jpg|$FAL_RAW/examples/modified.jpg|e05d3f388435e8af08c2587ef28a63444652b480b2a1f88c56929a89fdf750b4"
+  "yunet/yunet.onnx|https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx|8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+  "licenses/yunet-LICENSE|https://huggingface.co/opencv/face_detection_yunet/resolve/main/LICENSE|c83b8120c50ccbd4c4f96edf53141bdd566ebb8f8e9227e415326aa1b1aba958"
+  "licenses/onnxruntime-LICENSE|https://raw.githubusercontent.com/microsoft/onnxruntime/v$ORT_VERSION/LICENSE|2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+  "ort-web/ort.tgz|https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-$ORT_VERSION.tgz|bdccdb9fbb9ab537247c0c734e9b1d2b1b338b4f2a09faa58f0dc1cfa27c312c"
+)
+# The converted models. The same torch, onnx and checkpoints give these bytes (converted twice here, compared).
+SHA_FAL_LOCAL_ONNX=331895713f303e30d724193d5da6982668935c61cf8125914ed3127ba650cfb2
+SHA_FAL_GLOBAL_ONNX=107e20d40c7907a9394b24e2f0ef12a71484afbf26103bd3e3cc011dd205bda3
+
+say() { printf '%s\n' "fetch-w8: $*"; }
+die() { printf '%s\n' "fetch-w8: $*" >&2; exit 1; }
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+
+# ---- fetch, each against its checksum ---------------------------------------------------------------------
+for entry in "${FILES[@]}"; do
+  IFS='|' read -r name url want <<<"$entry"
+  path="$DL/$name"
+  if [ ! -f "$path" ] || [ "$(sha "$path")" != "$want" ]; then
+    mkdir -p "$(dirname "$path")"
+    say "fetching $name"
+    curl -fsSL --retry 3 -o "$path.part" "$url"
+    got="$(sha "$path.part")"
+    [ "$got" = "$want" ] || { rm -f "$path.part"; die "$name: SHA-256 is $got, expected $want ($url)"; }
+    mv "$path.part" "$path"
+  fi
+done
+: >"$DL/faldetector-src/networks/__init__.py"
+say "all fetched files match their SHA-256"
+
+# ---- the converter's toolchain ----------------------------------------------------------------------------
+if [ ! -x "$VENV/bin/python" ]; then
+  python3 -m venv "$VENV"
+fi
+have() { "$VENV/bin/python" -I -c "import importlib.metadata as m, sys; sys.exit(0 if m.version('$1') == '$2' else 1)" 2>/dev/null; }
+have torch "$TORCH_VERSION" || "$VENV/bin/pip" install --quiet --index-url https://download.pytorch.org/whl/cpu "torch==$TORCH_VERSION"
+have onnx "$ONNX_VERSION" || "$VENV/bin/pip" install --quiet "onnx==$ONNX_VERSION"
+have pillow "$PILLOW_VERSION" || "$VENV/bin/pip" install --quiet "pillow==$PILLOW_VERSION"
+
+# ---- convert and lay out ----------------------------------------------------------------------------------
+STAGE="$(mktemp -d "$TOOLCHAINS/w8-assets.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+mkdir -p "$STAGE/app" "$STAGE/test"
+
+say "converting FALdetector to ONNX (opset 17, 32-bit floats)"
+"$VENV/bin/python" -I - "$DL/faldetector-src" "$DL/faldetector" "$STAGE/app" <<'PY'
+import sys
+src, weights, out = sys.argv[1:4]
+sys.path.insert(0, src)
+import torch
+from networks.drn_seg import DRNSeg, DRNSub
+for name, model, pth, output in (('local', DRNSeg(2), 'local.pth', 'flow'), ('global', DRNSub(1), 'global.pth', 'logit')):
+    state = torch.load(f'{weights}/{pth}', map_location='cpu', weights_only=False)['model']
+    model.load_state_dict(state, strict=True)
+    model.eval()
+    torch.onnx.export(model, torch.zeros(1, 3, 400, 400), f'{out}/fal-{name}.onnx', opset_version=17, dynamo=False,
+                      input_names=['image'], output_names=[output], dynamic_axes={'image': {2: 'h', 3: 'w'}},
+                      do_constant_folding=True)
+PY
+for pair in "fal-local.onnx|$SHA_FAL_LOCAL_ONNX" "fal-global.onnx|$SHA_FAL_GLOBAL_ONNX"; do
+  IFS='|' read -r name want <<<"$pair"
+  got="$(sha "$STAGE/app/$name")"
+  [ "$got" = "$want" ] || die "$name: the conversion gave SHA-256 $got, expected $want"
+done
+say "both converted models match their SHA-256"
+
+cp "$DL/yunet/yunet.onnx" "$STAGE/app/yunet.onnx"
+mkdir "$STAGE/ort"
+tar -xzf "$DL/ort-web/ort.tgz" -C "$STAGE/ort" \
+  package/dist/ort.wasm.min.mjs package/dist/ort-wasm-simd-threaded.mjs package/dist/ort-wasm-simd-threaded.wasm
+cp "$STAGE/ort/package/dist/"* "$STAGE/app/"
+{
+  printf '%s\n\n' "fishifry way W8 runs on these works of others. Each is unchanged except where stated."
+  printf '%s\n' "== FALdetector (https://github.com/PeterWang512/FALdetector, commit $FAL_COMMIT) =="
+  printf '%s\n' "Changes: the authors' checkpoints local.pth and global.pth were converted to ONNX (fal-local.onnx, fal-global.onnx; opset 17, batch norms folded) by projects/fishifry/fetch-w8. The arithmetic around the models was written again for fishifry in TypeScript."
+  printf '\n'; cat "$DL/licenses/faldetector-LICENSE"
+  printf '\n%s\n\n' "== YuNet, face_detection_yunet_2023mar.onnx (https://github.com/opencv/opencv_zoo) =="; cat "$DL/licenses/yunet-LICENSE"
+  printf '\n%s\n\n' "== onnxruntime-web $ORT_VERSION (https://github.com/microsoft/onnxruntime) =="; cat "$DL/licenses/onnxruntime-LICENSE"
+} >"$STAGE/app/LICENSES.txt"
+rm -rf "$STAGE/ort"
+
+say "decoding the test pair"
+"$VENV/bin/python" -I - "$DL/fal-examples" "$STAGE/test" <<'PY'
+import struct, sys
+from PIL import Image
+src, out = sys.argv[1:3]
+for name in ('original', 'modified'):
+    im = Image.open(f'{src}/{name}.jpg').convert('RGBA')
+    with open(f'{out}/{name}.rgba', 'wb') as f:      # width, height (32 bits, little endian), then RGBA rows
+        f.write(struct.pack('<II', im.width, im.height)); f.write(im.tobytes())
+PY
+
+( cd "$STAGE/app" && {
+    printf '{\n'
+    first=1
+    for f in LICENSES.txt fal-global.onnx fal-local.onnx ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm ort.wasm.min.mjs yunet.onnx; do
+      [ $first = 1 ] || printf ',\n'; first=0
+      printf '  "%s": { "bytes": %s, "sha256": "%s" }' "$f" "$(stat -c %s "$f")" "$(sha "$f")"
+    done
+    printf '\n}\n'
+  } >manifest.json )
+
+rm -rf "$OUT.old"; [ -d "$OUT" ] && mv "$OUT" "$OUT.old"
+mv "$STAGE" "$OUT"; rm -rf "$OUT.old"; trap - EXIT
+chmod -R a+rX "$OUT"
+say "ready: $OUT"
+cat "$OUT/app/manifest.json"
+( cd "$OUT/test" && sha256sum original.rgba modified.rgba )

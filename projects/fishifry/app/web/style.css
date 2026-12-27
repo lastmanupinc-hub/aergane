@@ -115,7 +115,17 @@ header p { margin: 0 0 1.5rem; color: var(--quiet); }
 .way, .label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--quiet); }
 .label { margin-top: 0.6rem; }
 .evidence { margin: 0 0 0.4rem; padding-left: 1.1rem; overflow-wrap: anywhere; }
+.edits { margin: 0 0 0.4rem; padding-left: 1.1rem; overflow-wrap: anywhere; }
+.method { font: 0.8125rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 .note, .source { color: var(--quiet); }
+
+/* A reversal is an estimate: its card and its picture are marked apart from a returned original. */
+.verdict[data-basis="reversal"] { border-left-style: dashed; }
+.reversal { margin: 0.75rem 0; padding: 0.75rem; border: 1px dashed var(--go); border-radius: 0.5rem; }
+.reversal .estimate { margin: 0 0 0.5rem; font-weight: 700; }
+.reversal .preview { display: block; max-width: 100%; height: auto; border-radius: 0.3rem; background: var(--line); }
+.reversal figcaption { margin: 0.5rem 0 0; color: var(--quiet); font-size: 0.875rem; overflow-wrap: anywhere; }
+.chip[data-basis="reversal"] { border-style: dashed; }
 
 .save, .follow, .stop {
   font: inherit;

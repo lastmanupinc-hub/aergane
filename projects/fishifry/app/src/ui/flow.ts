@@ -1,7 +1,9 @@
 // The parts of the screen's flows that need no screen: answering a set of files one after another, what is kept
 // of each answer, the follow-up a library pick may offer, and the handles a device pick leaves behind.
 
-import type { Finding, GateResult, MediaInput, Operation, PlatformBridge, State, Verdict } from '../core/types.ts';
+import { BASES, basisOf } from '../core/gate.ts';
+import { ESTIMATE, editLine, methodLine } from '../core/reversal.ts';
+import type { Basis, Finding, GateResult, MediaInput, Operation, PlatformBridge, State, Verdict } from '../core/types.ts';
 import { messageOf } from '../platform/write.ts';
 import { METHOD as W1_METHOD } from '../ways/W1/index.ts';
 import { entryFromFile, withExportSet } from '../ways/W6/index.ts';
@@ -24,23 +26,88 @@ export const STATE_WORDS: Readonly<Record<State, string>> = {
   INVALID_INPUT: 'Not a picture or video',
 };
 
-const NOTHING_TO_UNDO = 'Nothing to undo';
+/**
+ * DETERMINISTIC_COMPLIANCE is reached in three ways (F-0010), and the screen words them apart: the earlier file
+ * itself is handed over; the file's own record proves no such step, so the chosen file is the answer; or an earlier
+ * picture was computed from the chosen file alone. The third is an estimate and is never worded as the first.
+ */
+export const BASIS_WORDS: Readonly<Record<Basis, string>> = {
+  original: STATE_WORDS.DETERMINISTIC_COMPLIANCE,
+  record: 'Nothing to undo',
+  reversal: `Reversed (${ESTIMATE})`,
+};
 
 export const TITLES: Readonly<Record<Operation, string>> = { unfilter: 'Unfilter', 'un-ai': 'Un-AI' };
 
-/** True when the finding hands over an earlier file: bytes in memory, or a file the device saves itself. */
+/** True when the finding hands over a file: bytes in memory, or a file the device saves itself. */
 export function returnsFile(finding: Finding): boolean {
   return finding.output !== undefined || finding.deviceOutput !== undefined;
 }
 
+/** The bases among the findings that decide a verdict, strongest first: original, record, reversal. */
+export function basesOf(verdict: Verdict): Basis[] {
+  const present = new Set(verdict.deciding.map(basisOf));
+  return BASES.filter((basis) => present.has(basis));
+}
+
 /**
- * The verdict in two or three plain words. DETERMINISTIC_COMPLIANCE has two meanings in F-0005: an earlier file
- * is returned, or the file's own record proves no such step was applied and the file itself is the answer. The
- * second returns nothing to save, and the words say so.
+ * The basis a verdict is worded by: the strongest among its deciding findings. An original that some way returned
+ * is the headline even when another way also computed a reversal; a reversal is the headline only when nothing
+ * stronger was found. Undefined for a verdict that is not DETERMINISTIC_COMPLIANCE.
  */
+export function leadingBasis(verdict: Verdict): Basis | undefined {
+  return verdict.state === 'DETERMINISTIC_COMPLIANCE' ? basesOf(verdict)[0] : undefined;
+}
+
+/** The verdict in two or three plain words. */
 export function headline(verdict: Verdict): string {
-  if (verdict.state === 'DETERMINISTIC_COMPLIANCE' && !verdict.deciding.some(returnsFile)) return NOTHING_TO_UNDO;
-  return STATE_WORDS[verdict.state];
+  const basis = leadingBasis(verdict);
+  return basis === undefined ? STATE_WORDS[verdict.state] : BASIS_WORDS[basis];
+}
+
+/** One finding in the same words: by its basis when it is DETERMINISTIC_COMPLIANCE, by its state otherwise. */
+export function findingWords(finding: Finding): string {
+  const basis = basisOf(finding);
+  return basis === undefined ? STATE_WORDS[finding.state] : BASIS_WORDS[basis];
+}
+
+/** What a finding says it found in the picture, ready for the screen: a label, one line an edit, and the method. */
+export interface FoundShown {
+  label: string;
+  edits: string[];
+  /** The method in one line, when the finding names one. */
+  method?: string;
+}
+
+export const FOUND_AND_REVERSED = 'Edits found and reversed';
+export const FOUND_NOT_REVERSED = 'Found in the picture, not reversed';
+
+/**
+ * The edits and the method of a finding, when it names any (F-0010). A reversal names the edits it reversed. A
+ * finding of any other kind may name what it found and could not reverse, or signs of generation it cannot prove;
+ * those are worded as found, never as reversed. Undefined when the finding names neither an edit nor a method.
+ */
+export function foundShown(finding: Finding): FoundShown | undefined {
+  const edits = (finding.edits ?? []).map(editLine);
+  if (edits.length === 0 && finding.method === undefined) return undefined;
+  const shown: FoundShown = { label: basisOf(finding) === 'reversal' ? FOUND_AND_REVERSED : FOUND_NOT_REVERSED, edits };
+  if (finding.method !== undefined) shown.method = methodLine(finding.method);
+  return shown;
+}
+
+/**
+ * The line under a DETERMINISTIC_COMPLIANCE finding that says what the person holds now. Undefined for any other
+ * finding. For a file handed over, its own note (shown beside the save button) already says where it came from.
+ */
+export function basisNote(finding: Finding): string | undefined {
+  const basis = basisOf(finding);
+  if (basis === 'record') {
+    return 'The file you chose is its own original for this step: its record proves no such step was applied. No other file is returned.';
+  }
+  if (basis === 'reversal') {
+    return 'This picture was computed from the file you chose alone. It shows that the file was edited and how it may have looked before. It is not the original, and it is not proof of who is in the picture.';
+  }
+  return undefined;
 }
 
 /** One sentence for the status line, which a screen reader speaks when the answer arrives. */
@@ -94,8 +161,10 @@ export interface Summary {
   container?: string;
   unfilter: State;
   unAi: State;
-  /** Ways that returned an earlier file, per operation, in way order. */
+  /** Ways that handed over a file (an original, or a reversal), per operation, in the order the answer shows them. */
   returnedBy: { unfilter: string[]; unAi: string[] };
+  /** What each DETERMINISTIC_COMPLIANCE is worded by (leadingBasis); no entry for any other state. */
+  basis: { unfilter?: Basis; unAi?: Basis };
   /** Set when fishifry itself failed on this file; both states are then NO_DETERMINISTIC_OUTCOME. */
   failure?: string;
 }
@@ -112,7 +181,12 @@ export function summarise(index: number, path: string, result: GateResult): Summ
     unfilter: result.unfilter.state,
     unAi: result.unAi.state,
     returnedBy: { unfilter: returning(result.unfilter.deciding), unAi: returning(result.unAi.deciding) },
+    basis: {},
   };
+  const unfilter = leadingBasis(result.unfilter);
+  const unAi = leadingBasis(result.unAi);
+  if (unfilter !== undefined) summary.basis.unfilter = unfilter;
+  if (unAi !== undefined) summary.basis.unAi = unAi;
   if (result.container) summary.container = `${result.container.kind}, ${result.container.format}`;
   return summary;
 }
@@ -120,9 +194,8 @@ export function summarise(index: number, path: string, result: GateResult): Summ
 /** The words for one operation of an answered file of a set: the same words its full answer has as a headline. */
 export function summaryWords(summary: Summary, operation: Operation): string {
   const state = operation === 'unfilter' ? summary.unfilter : summary.unAi;
-  const returned = operation === 'unfilter' ? summary.returnedBy.unfilter : summary.returnedBy.unAi;
-  if (state === 'DETERMINISTIC_COMPLIANCE' && returned.length === 0) return NOTHING_TO_UNDO;
-  return STATE_WORDS[state];
+  const basis = operation === 'unfilter' ? summary.basis.unfilter : summary.basis.unAi;
+  return state === 'DETERMINISTIC_COMPLIANCE' && basis !== undefined ? BASIS_WORDS[basis] : STATE_WORDS[state];
 }
 
 export interface Tally {
@@ -131,7 +204,9 @@ export interface Tally {
   unAi: Record<State, number>;
   /** Of the DETERMINISTIC_COMPLIANCE answers, those that return no file because the file itself is the answer. */
   unchanged: { unfilter: number; unAi: number };
-  /** Files for which at least one way returned an earlier file, for either operation. */
+  /** Of the DETERMINISTIC_COMPLIANCE answers, those worded as a reversal: an estimate, with no original or record. */
+  reversed: { unfilter: number; unAi: number };
+  /** Files for which at least one way handed over a file (an original, or a reversal), for either operation. */
   withReturn: number;
   failures: number;
 }
@@ -146,14 +221,21 @@ export function tally(summaries: readonly Summary[]): Tally {
     unfilter: zero(),
     unAi: zero(),
     unchanged: { unfilter: 0, unAi: 0 },
+    reversed: { unfilter: 0, unAi: 0 },
     withReturn: 0,
     failures: 0,
   };
   for (const summary of summaries) {
     out.unfilter[summary.unfilter] += 1;
     out.unAi[summary.unAi] += 1;
-    if (summary.unfilter === 'DETERMINISTIC_COMPLIANCE' && summary.returnedBy.unfilter.length === 0) out.unchanged.unfilter += 1;
-    if (summary.unAi === 'DETERMINISTIC_COMPLIANCE' && summary.returnedBy.unAi.length === 0) out.unchanged.unAi += 1;
+    if (summary.unfilter === 'DETERMINISTIC_COMPLIANCE') {
+      if (summary.basis.unfilter === 'record') out.unchanged.unfilter += 1;
+      if (summary.basis.unfilter === 'reversal') out.reversed.unfilter += 1;
+    }
+    if (summary.unAi === 'DETERMINISTIC_COMPLIANCE') {
+      if (summary.basis.unAi === 'record') out.unchanged.unAi += 1;
+      if (summary.basis.unAi === 'reversal') out.reversed.unAi += 1;
+    }
     if (summary.returnedBy.unfilter.length > 0 || summary.returnedBy.unAi.length > 0) out.withReturn += 1;
     if (summary.failure !== undefined) out.failures += 1;
   }
@@ -162,12 +244,15 @@ export function tally(summaries: readonly Summary[]): Tally {
 
 /** The tally of a finished or stopped run, in words. */
 export function tallyWords(counted: Tally, stopped: boolean, total: number): string {
-  const line = (operation: Operation, by: Record<State, number>, unchanged: number) => {
+  const line = (operation: Operation, by: Record<State, number>, unchanged: number, reversed: number) => {
     const parts: string[] = [];
     for (const state of STATES) {
-      const count = state === 'DETERMINISTIC_COMPLIANCE' ? by[state] - unchanged : by[state];
+      const count = state === 'DETERMINISTIC_COMPLIANCE' ? by[state] - unchanged - reversed : by[state];
       if (count > 0) parts.push(`${count} ${STATE_WORDS[state].toLowerCase()}`);
-      if (state === 'DETERMINISTIC_COMPLIANCE' && unchanged > 0) parts.push(`${unchanged} ${NOTHING_TO_UNDO.toLowerCase()}`);
+      if (state === 'DETERMINISTIC_COMPLIANCE') {
+        if (unchanged > 0) parts.push(`${unchanged} ${BASIS_WORDS.record.toLowerCase()}`);
+        if (reversed > 0) parts.push(`${reversed} ${BASIS_WORDS.reversal.toLowerCase()}`);
+      }
     }
     return `${TITLES[operation]}: ${parts.join(', ')}`;
   };
@@ -176,7 +261,9 @@ export function tallyWords(counted: Tally, stopped: boolean, total: number): str
     : `${counted.files} ${counted.files === 1 ? 'file' : 'files'} answered.`;
   if (counted.files === 0) return head;
   const failed = counted.failures > 0 ? ` fishifry failed on ${counted.failures}.` : '';
-  return `${head} ${line('unfilter', counted.unfilter, counted.unchanged.unfilter)}. ${line('un-ai', counted.unAi, counted.unchanged.unAi)}.${failed}`;
+  const unfilter = line('unfilter', counted.unfilter, counted.unchanged.unfilter, counted.reversed.unfilter);
+  const unAi = line('un-ai', counted.unAi, counted.unchanged.unAi, counted.reversed.unAi);
+  return `${head} ${unfilter}. ${unAi}.${failed}`;
 }
 
 export interface SetRun {
@@ -210,6 +297,7 @@ export async function runSet(items: readonly SetItem[], run: SetRun): Promise<{ 
         unfilter: 'NO_DETERMINISTIC_OUTCOME',
         unAi: 'NO_DETERMINISTIC_OUTCOME',
         returnedBy: { unfilter: [], unAi: [] },
+        basis: {},
         failure: messageOf(error),
       };
     }

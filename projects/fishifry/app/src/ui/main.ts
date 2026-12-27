@@ -1,187 +1,20 @@
 // The one screen: choose a picture or video (one file, an export folder or several files, the photo library on
-// iOS, the sensor on a device with the capture plugin), read the two verdicts, save any returned original.
+// iOS, the sensor on a device with the capture plugin), read the two verdicts, save what is handed over: a returned
+// original, or a reversal (an estimate). What an answer looks like is made in render.ts.
 
 import { Capacitor } from '@capacitor/core';
-import { consider, wayLabel } from '../core/considered.ts';
-import type { Context, Standing } from '../core/considered.ts';
+import type { Context } from '../core/considered.ts';
 import { gate } from '../core/gate.ts';
 import { fromBlob } from '../core/input.ts';
-import { outputName } from '../core/name.ts';
-import type { Finding, GateResult, MediaInput, Operation, PlatformBridge, State, Verdict } from '../core/types.ts';
+import type { MediaInput, PlatformBridge } from '../core/types.ts';
 import { deviceFrom } from '../platform/bridge.ts';
 import { webView, withPixels } from '../platform/pixels.ts';
 import { messageOf } from '../platform/write.ts';
 import { METHOD as W1_METHOD, pickFromLibrary, withNetwork } from '../ways/W1/index.ts';
 import { captureStill } from '../ways/W4/index.ts';
-import {
-  STATE_WORDS, TITLES, announcement, headline, itemsOfSet, libraryFollowUp, rememberingPicks, returnsFile, runSet,
-  summaryWords, tally, tallyWords, throughBridge,
-} from './flow.ts';
+import { announcement, itemsOfSet, libraryFollowUp, rememberingPicks, runSet, tally, tallyWords, throughBridge } from './flow.ts';
 import type { SetItem, Summary } from './flow.ts';
-import { save, saveOnDevice } from './save.ts';
-
-const STANDING_WORDS: Readonly<Record<Standing, string>> = {
-  answered: 'answered',
-  'nothing-for-this-file': 'nothing to say about this file',
-  closed: 'closed',
-  'not-in-this-build': 'not in this build',
-  'not-asked': 'not asked',
-};
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function bytesInWords(size: number): string {
-  if (size < 1024) return `${size} bytes`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-// ---------- one answer ----------
-
-/** A button that does one thing at a time and says so when it fails. */
-function actionButton(className: string, label: string, act: () => Promise<void>, failure: string): HTMLElement {
-  const wrap = el('div', 'action');
-  const button = el('button', className, label);
-  button.type = 'button';
-  const status = el('p', 'status');
-  status.setAttribute('role', 'status');
-  button.addEventListener('click', () => {
-    status.textContent = '';
-    button.disabled = true;
-    act()
-      .catch((error: unknown) => {
-        status.textContent = `${failure}: ${messageOf(error)}`;
-      })
-      .finally(() => {
-        button.disabled = false;
-      });
-  });
-  wrap.appendChild(button);
-  wrap.appendChild(status);
-  return wrap;
-}
-
-function findingBlock(finding: Finding, sourceName: string, bridge: PlatformBridge | undefined, withState: boolean): HTMLElement {
-  const block = el('div', 'finding');
-  block.dataset.way = finding.way;
-  block.appendChild(el('p', 'way', wayLabel(finding.way)));
-  if (withState) {
-    block.appendChild(el('p', 'finding-state', `${TITLES[finding.operation]}: ${STATE_WORDS[finding.state]}`));
-    block.appendChild(el('p', 'state-code', finding.state));
-  }
-  block.appendChild(el('p', 'condition', finding.condition));
-  if (finding.evidence.length > 0) {
-    block.appendChild(el('p', 'label', 'Evidence'));
-    const list = el('ul', 'evidence');
-    for (const line of finding.evidence) list.appendChild(el('li', undefined, line));
-    block.appendChild(list);
-  }
-  if (finding.requirement) {
-    block.appendChild(el('p', 'label', 'What would settle it'));
-    block.appendChild(el('p', 'requirement', finding.requirement));
-  }
-  const output = finding.output;
-  if (output) {
-    const fileName = outputName(sourceName, finding.way, output.mime);
-    block.appendChild(el('p', 'note', output.note));
-    block.appendChild(
-      actionButton('save', `Save ${fileName} (${bytesInWords(output.bytes.length)})`, () => save(output, fileName), 'Could not save'),
-    );
-  }
-  const held = finding.deviceOutput;
-  if (held) {
-    block.appendChild(el('p', 'note', held.note));
-    if (bridge) {
-      block.appendChild(
-        actionButton('save', 'Save the original through this device', () => saveOnDevice(held, bridge), 'Could not save'),
-      );
-    } else {
-      block.appendChild(el('p', 'note', 'This original is held by the device it was found on, and only that device can save it.'));
-    }
-  }
-  if (finding.state === 'DETERMINISTIC_COMPLIANCE' && !returnsFile(finding)) {
-    block.appendChild(el('p', 'note', 'No other file is returned: the file you chose is the answer, as it is.'));
-  }
-  return block;
-}
-
-function verdictCard(verdict: Verdict, sourceName: string, bridge: PlatformBridge | undefined): HTMLElement {
-  const card = el('section', `verdict ${verdict.state}`);
-  card.dataset.operation = verdict.operation;
-  card.dataset.state = verdict.state;
-  card.appendChild(el('h3', undefined, TITLES[verdict.operation]));
-  card.appendChild(el('p', 'state', headline(verdict)));
-  card.appendChild(el('p', 'state-code', verdict.state));
-  for (const finding of verdict.deciding) card.appendChild(findingBlock(finding, sourceName, bridge, false));
-
-  const others = verdict.findings.filter((finding) => !verdict.deciding.includes(finding));
-  if (others.length > 0) {
-    const more = el('details', 'more');
-    more.appendChild(
-      el('summary', undefined, `${others.length === 1 ? 'The other finding' : `The other ${others.length} findings`} for ${TITLES[verdict.operation].toLowerCase()}`),
-    );
-    for (const finding of others) more.appendChild(findingBlock(finding, sourceName, bridge, true));
-    card.appendChild(more);
-  }
-  return card;
-}
-
-function consideredBlock(result: GateResult, context: Context): HTMLElement {
-  const ways = consider(result, context);
-  const block = el('details', 'considered');
-  block.appendChild(el('summary', undefined, `Every way considered (${ways.length})`));
-  const list = el('ul', 'ways');
-  for (const way of ways) {
-    const item = el('li', `standing ${way.standing}`);
-    item.dataset.way = way.way;
-    item.dataset.standing = way.standing;
-    item.appendChild(el('p', 'way', `Way ${way.way}: ${STANDING_WORDS[way.standing]}`));
-    item.appendChild(el('p', 'title', way.title));
-    item.appendChild(el('p', 'why', way.why));
-    if (way.requirement) {
-      item.appendChild(el('p', 'label', 'What would open it'));
-      item.appendChild(el('p', 'requirement', way.requirement));
-    }
-    if (way.source) item.appendChild(el('p', 'source', way.source));
-    list.appendChild(item);
-  }
-  block.appendChild(list);
-  return block;
-}
-
-function fileSection(result: GateResult, context: Context, bridge: PlatformBridge | undefined, heading: boolean): HTMLElement {
-  const section = el('section', 'answer');
-  if (heading) {
-    const file = el('div', 'file');
-    const name = el('h2', 'name', result.name);
-    name.tabIndex = -1;
-    file.appendChild(name);
-    const container = result.container;
-    file.appendChild(
-      el('p', 'detail', container ? `${container.kind}, ${container.format}, ${bytesInWords(result.size)}` : bytesInWords(result.size)),
-    );
-    section.appendChild(file);
-  }
-  section.appendChild(verdictCard(result.unfilter, result.name, bridge));
-  section.appendChild(verdictCard(result.unAi, result.name, bridge));
-  section.appendChild(consideredBlock(result, context));
-  return section;
-}
-
-// ---------- a set of files ----------
-
-function chip(operation: Operation, summary: Summary): HTMLElement {
-  const state: State = operation === 'unfilter' ? summary.unfilter : summary.unAi;
-  const node = el('span', `chip ${state}`, `${TITLES[operation]}: ${summaryWords(summary, operation)}`);
-  node.dataset.operation = operation;
-  node.dataset.state = state;
-  return node;
-}
+import { actionButton, bytesInWords, chip, el, fileSection, findingBlock } from './render.ts';
 
 // ---------- the screen ----------
 
@@ -419,7 +252,7 @@ function start(): void {
         section.appendChild(el('h2', 'name', 'Camera'));
         for (const finding of shot.refused) {
           const card = el('section', `verdict ${finding.state}`);
-          card.appendChild(findingBlock(finding, 'capture', bridge, true));
+          card.appendChild(findingBlock(finding, 'capture', bridge, 'state'));
           section.appendChild(card);
         }
         results.replaceChildren(section);

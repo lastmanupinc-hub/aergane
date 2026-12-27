@@ -1,4 +1,4 @@
-// File names for returned originals.
+// File names for the files fishifry hands over: returned originals, and reversals.
 
 const EXTENSIONS: Readonly<Record<string, string>> = {
   'image/jpeg': 'jpg',
@@ -18,9 +18,12 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
   'video/x-matroska': 'mkv',
 };
 
-/** `holiday.jpg`, way W2, image/jpeg -> `holiday.fishifry-W2.jpg`. */
-export function outputName(sourceName: string, way: string, mime: string): string {
+/**
+ * `holiday.jpg`, way W2, image/jpeg -> `holiday.fishifry-W2.jpg`.
+ * A reversal says what it is in its name too: `holiday.fishifry-W8-reversed-estimate.png`.
+ */
+export function outputName(sourceName: string, way: string, mime: string, reversal = false): string {
   const base = sourceName.replace(/\.[^./\\]*$/, '').replace(/[^\w.-]+/g, '_') || 'file';
   const extension = EXTENSIONS[mime] ?? 'bin';
-  return `${base}.fishifry-${way}.${extension}`;
+  return `${base}.fishifry-${way}${reversal ? '-reversed-estimate' : ''}.${extension}`;
 }

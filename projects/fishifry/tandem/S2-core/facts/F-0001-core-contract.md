@@ -19,13 +19,14 @@
 ## Executed
 - After step 1: types clean; 240 tests pass; dist/app.js 365.3 kb with W5 in it.
 - After step 2: see F-0002-pixels.md.
+- After step 3: see F-0003-screen.md.
 
 ## Not yet done (in order)
 4. Done in step 2: `input.pixels` (F-0002-pixels.md).
-5. The screen (`src/ui/flow.ts`, `main.ts`, `web/`): "Reversed (estimate)" apart from "Returned" and "Nothing to undo" (use `basisOf`); show `edits` and `method` (`editLine`, `methodLine`), also on a NO_DETERMINISTIC_OUTCOME finding that names edits; W5's wording above.
+5. Done in step 3: the screen (F-0003-screen.md). The element builders are now in `src/ui/render.ts`.
 6. `src/core/considered.ts` and `test/considered.test.ts`: W7 no longer closed; W8, W9, W10 known; `test/e2e/run.mjs` PARTITION lists W1 to W7 and must follow.
-7. Texts that state the superseded limits: the gate's own UNSETTLED condition and requirement (`core/gate.ts`; `test/gate.test.ts` asks that the requirement includes "original"), comments naming F-0005 (`core/considered.ts`, `ui/flow.ts`, `test/gate.test.ts`, `test/integration.test.ts`, `ways/W5/index.ts`), the screen's text, `package.json` description. Not `demo/site/index.html`, not `README.md`.
-8. Then: typecheck, test, build, the end-to-end runs (`test/e2e/run.mjs` and `test/e2e/pixels.mjs`, each with `--playwright ~/toolchains/playwright`; `facts/tandem/integration/log.md`), `projects/fishifry/build-android`, and the registry lines for W7 to W10 as their folders appear.
+7. Texts that state the superseded limits: the page's header line (`web/index.html`: "returns the earlier file only when that can be proved"), the gate's own UNSETTLED condition and requirement (`core/gate.ts`; `test/gate.test.ts` asks that the requirement includes "original"), comments naming F-0005 (`core/considered.ts`, `ui/flow.ts`, `test/gate.test.ts`, `test/integration.test.ts`, `ways/W5/index.ts`), the screen's text, `package.json` description. Not `demo/site/index.html`, not `README.md`.
+8. Then: typecheck, test, build, the end-to-end runs (`test/e2e/run.mjs`, `test/e2e/pixels.mjs` and `test/e2e/screen.mjs`, each with `--playwright ~/toolchains/playwright`; `facts/tandem/integration/log.md`), `projects/fishifry/build-android`, and the registry lines for W7 to W10 as their folders appear.
 
 ## The check while neighbours write
 W7 and W8 are being written in the same tree. A check of this door leaves out type errors and tests under `src/ways/W7..W10` and `test/W7.*..W10.*` until the final run, which takes everything.
