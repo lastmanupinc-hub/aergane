@@ -1,4 +1,4 @@
-// The verdict rule of F-0005, exercised with ways made in the test. Nothing is random.
+// The verdict rule of F-0010, exercised with ways made in the test. Nothing is random.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -43,7 +43,13 @@ test('with no way registered a readable file is NO_DETERMINISTIC_OUTCOME for bot
     assert.equal(own.way, 'gate');
     assert.equal(own.operation, verdict.operation);
     assert.ok(own.condition.length > 0);
+    // F-0010: an original settles it, and so does a method that reverses the edit as an estimate. Neither limit of
+    // the superseded meaning is stated: the original is not required, and finding nothing is not proof of no edit.
     assert.ok(own.requirement && own.requirement.includes('original'));
+    assert.match(own.requirement, /^Either one\./);
+    assert.match(own.requirement, /reverses it, as an estimate/);
+    assert.match(own.condition, /That is not proof that no (filter was applied|AI was used)\.$/);
+    assert.doesNotMatch(`${own.condition} ${own.requirement}`, /only when|must exist|never uses/i);
     assert.ok(own.evidence.includes('ways registered: none'));
     assert.equal(own.output, undefined);
   }

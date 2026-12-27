@@ -2,7 +2,7 @@
   "name": "fishifry",
   "version": "0.1.0",
   "private": true,
-  "description": "fishifry: unfilters and un-AI's pictures and videos, answering each file with one of four states.",
+  "description": "fishifry: unfilters and un-AI's pictures and videos somebody sent you, to catch catfish. Each file is answered with one of four states; without the original, a reversal is shown as an estimate.",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"

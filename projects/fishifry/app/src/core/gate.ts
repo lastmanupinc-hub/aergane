@@ -54,20 +54,27 @@ export function registeredWays(): Way[] {
   return orderWays(Object.values(registry as Record<string, unknown>));
 }
 
+// The gate's own answer when no way had a finding (F-0010): no proof in reach, and no method of this build found an
+// edit it can reverse. An original is one thing that settles it, not the only one: a reversal needs none. Finding
+// nothing is never worded as proof that nothing was done.
 const UNSETTLED: Record<Operation, { condition: string; requirement: string }> = {
   unfilter: {
     condition:
-      'Nothing in reach proves what this file was before a filter was applied, or whether one was applied.',
+      'No way of this build found proof of what this file was before a filter, or a filter in it that it can reverse. ' +
+      'That is not proof that no filter was applied.',
     requirement:
-      'The file as it was before any filter: the original kept by the device or app that made this one, ' +
-      'or a copy whose own record states its history. Whoever took or edited it holds that.',
+      'Either one. The file as it was before any filter: the original kept by the device or app that made this one, ' +
+      'or a copy whose own record states its history; whoever took or edited it holds that. ' +
+      'Or a method that finds the filter in this file and reverses it, as an estimate: a build of fishifry that has one for this kind of file.',
   },
   'un-ai': {
     condition:
-      'Nothing in reach proves what this file was before an AI transform, or whether one was applied.',
+      'No way of this build found proof of what this file was before an AI step, or an AI step in it that it can reverse. ' +
+      'That is not proof that no AI was used.',
     requirement:
-      'The file as it was before any AI step: the original kept by the device or app that made this one, ' +
-      'or a copy whose own record states its history. Whoever took, edited or generated it holds that.',
+      'Either one. The file as it was before any AI step: the original kept by the device or app that made this one, ' +
+      'or a copy whose own record states its history; whoever took, edited or generated it holds that. ' +
+      'Or a method that finds the AI step in this file and reverses it, as an estimate: a build of fishifry that has one for this kind of file.',
   },
 };
 

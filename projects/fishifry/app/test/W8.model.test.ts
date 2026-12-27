@@ -50,6 +50,11 @@ const inputOf = (raster: Raster): MediaInput => ({
 const way = makeWay(() => openModels(assets));
 const unfilter = (findings: Finding[]): Finding => findings.find((f) => f.operation === 'unfilter')!;
 const hash = (bytes: Uint8Array | Uint8ClampedArray): string => createHash('sha256').update(bytes).digest('hex');
+/** SHA-256 of the edited picture's pixels as decoded by fetch-w8, and of the reversal W8 writes for them. */
+const PAIR = {
+  modified: '4221d66cfedd217eec92719dfbbf64d812b083efe0de1077b897555fbaab0da6',
+  reversed: '73f1ed04c77c0f62952d104eaf6896a706723724f45782d7d9be3e1a500096f2',
+};
 const psnr = (mse: number): number => (10 * Math.log(65025 / mse)) / Math.LN10;
 
 test('W8 model: the authors\' warped face is found, reversed, and the reversal is nearer the picture before the edit', { skip, timeout: 600_000 }, async (t) => {
@@ -85,6 +90,10 @@ test('W8 model: the same file gives the same bytes, and the file says it is an e
   t.diagnostic(`output ${first.output!.bytes.length} bytes, SHA-256 ${hash(first.output!.bytes)}`);
   t.diagnostic(`edit: ${first.edits![0]!.where}; ${first.edits![0]!.measure}`);
   assert.equal(hash(second.output!.bytes), hash(first.output!.bytes));
+  // Across processes and hosts: when the pair was decoded to the pixels this value was measured on (fetch-w8 fixes
+  // the decoder's version), the output is this file, byte for byte. Measured on the Sprite, 2026-12-27.
+  if (hash(modified.data) === PAIR.modified) assert.equal(hash(first.output!.bytes), PAIR.reversed);
+  else t.diagnostic('the pair was decoded to other pixels than the measured ones; the fixed output hash was not compared');
   assert.deepEqual(second.edits, first.edits);
 });
 

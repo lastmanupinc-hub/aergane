@@ -17,7 +17,7 @@ import {
 
 const STATES: readonly State[] = ['DETERMINISTIC_COMPLIANCE', 'DETERMINISTIC_VIOLATION', 'NO_DETERMINISTIC_OUTCOME', 'INVALID_INPUT'];
 
-/** What F-0005 asks of every answer, whatever the file. */
+/** What F-0010 asks of every answer, whatever the file. */
 function checkAnswer(result: GateResult): void {
   for (const verdict of [result.unfilter, result.unAi]) {
     assert.ok(STATES.includes(verdict.state));

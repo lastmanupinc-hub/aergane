@@ -21,12 +21,13 @@
 - After step 2: see F-0002-pixels.md.
 - After step 3: see F-0003-screen.md.
 - After step 4: see F-0004-considered.md.
+- After step 5: see F-0005-texts.md.
 
 ## Not yet done (in order)
 4. Done in step 2: `input.pixels` (F-0002-pixels.md).
 5. Done in step 3: the screen (F-0003-screen.md). The element builders are now in `src/ui/render.ts`.
 6. Done in step 4: the considered record knows W7 to W10 (F-0004-considered.md).
-7. Texts that state the superseded limits: the page's header line (`web/index.html`: "returns the earlier file only when that can be proved"), the gate's own UNSETTLED condition and requirement (`core/gate.ts`; `test/gate.test.ts` asks that the requirement includes "original"), comments naming F-0005 (`ui/flow.ts`, `test/gate.test.ts`, `test/integration.test.ts`, `ways/W5/index.ts`), the screen's text, `package.json` description. Not `demo/site/index.html`, not `README.md`.
+7. Done in step 5: the texts say the corrected goal (F-0005-texts.md).
 7b. When W8 is registered: the page's content policy gains `'wasm-unsafe-eval'` in `script-src` and `connect-src 'self'` (W8's F-0002-runtime.md; F-0004-considered.md).
 8. Then: typecheck, test, build, the end-to-end runs (`test/e2e/run.mjs`, `test/e2e/pixels.mjs` and `test/e2e/screen.mjs`, each with `--playwright ~/toolchains/playwright`; `facts/tandem/integration/log.md`), `projects/fishifry/build-android`, and the registry lines for W7 to W10 as their folders appear.
 

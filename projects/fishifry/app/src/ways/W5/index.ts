@@ -1,6 +1,6 @@
 // Way W5, provenance verdict: the file's own signed or declared history says what was done.
 //
-// What settles a state (F-0005):
+// What settles a state (F-0010; W5 answers from the record alone, basis 'original' or 'record', never a reversal):
 // - Nothing declared, or a declaration that is not signed (IPTC Digital Source Type in XMP), or content
 //   credentials that do not pass every step below: NO_DETERMINISTIC_OUTCOME. A declaration is not proof.
 // - Content credentials (C2PA) that pass every step: claim, claim signature, assertion hashes, signing
@@ -30,7 +30,7 @@ const OPERATIONS: readonly Operation[] = ['unfilter', 'un-ai'];
 const AI_SOURCES = new Set(['trainedAlgorithmicMedia', 'compositeWithTrainedAlgorithmicMedia', 'compositeSynthetic', 'trainedAlgorithmicData']);
 /** Source types that say the media was captured or digitised, with no model named in their definition. */
 const CAPTURE_SOURCES = new Set(['digitalCapture', 'negativeFilm', 'positiveFilm', 'print']);
-/** Actions that are a filter in the sense of F-0005: colour, tone, smoothing, sharpening, overlay. */
+/** Actions that are a filter in the sense of F-0010: colour, tone, smoothing, sharpening, overlay. */
 const FILTER_ACTIONS = new Set(['c2pa.filtered', 'c2pa.adjustedColor', 'c2pa.color_adjustments', 'c2pa.enhanced', 'c2pa.drawing', 'c2pa.addedText', 'c2pa.placed']);
 const FILTER_SOURCES = new Set(['algorithmicallyEnhanced']);
 /** Actions that are neither a filter nor, unless a source type says so, an AI step. Every other action is of unknown nature. */
