@@ -16,6 +16,7 @@ A refusal is a first-class outcome. The agent records it word for word with the 
 ## See it
 
 - **Demo: https://fishifry-b2a32.sprites.app** Try to make it cheat: each button runs the agent's real gate on its Sprite. No sign-in.
+- The same in 104 seconds: [demo/aergane-demo.mp4](demo/aergane-demo.mp4)
 - The app it is building, in the browser: https://fishifry-b2a32.sprites.app/app/
 
 ## The trajectory it is working on
