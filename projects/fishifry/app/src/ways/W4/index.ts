@@ -5,7 +5,7 @@ import type { Finding, MediaInput, Operation, Way } from '../../core/types.ts';
 import { CONTRACT, type CapturedInput } from './capture.ts';
 import { PIPELINE, develop, readPlane } from './develop.ts';
 import { type Reading, readDng } from './dng.ts';
-import { encodePng } from './png.ts';
+import { encodePng } from '../../core/png.ts';
 import { Malformed } from './tiff.ts';
 
 export { captureStill, videoFindings } from './capture.ts';

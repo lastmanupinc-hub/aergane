@@ -10,7 +10,7 @@ import { D50, D65, SRGB_TO_XYZ_D50, XYZ_D50_TO_SRGB, adapt, apply, encodeTableSr
 import { develop, readPlane } from '../src/ways/W4/develop.ts';
 import { readDng } from '../src/ways/W4/dng.ts';
 import { captureStill, videoFindings, way } from '../src/ways/W4/index.ts';
-import { crc32, encodePng } from '../src/ways/W4/png.ts';
+import { crc32, encodePng } from '../src/core/png.ts';
 
 // ---- a DNG writer for the vectors -------------------------------------------------------------------------------
 

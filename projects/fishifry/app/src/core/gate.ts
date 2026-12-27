@@ -1,8 +1,9 @@
-// The gate. It answers each (file, operation) with exactly one of four states (F-0005).
+// The gate. It answers each (file, operation) with exactly one of four states (F-0010).
 
 import * as registry from '../ways/registry.ts';
 import { ACCEPTED, HEAD_LENGTH, detect, hex } from './signature.ts';
-import type { Container, DeviceOutput, Finding, GateResult, MediaInput, Operation, State, Verdict, Way } from './types.ts';
+import { editsFault, methodFault, reversalFault } from './reversal.ts';
+import type { Basis, Container, DeviceOutput, Finding, GateResult, MediaInput, Operation, State, Verdict, Way } from './types.ts';
 
 const STATES: readonly State[] = [
   'DETERMINISTIC_COMPLIANCE',
@@ -11,6 +12,18 @@ const STATES: readonly State[] = [
   'INVALID_INPUT',
 ];
 const OPERATIONS: readonly Operation[] = ['unfilter', 'un-ai'];
+/** The order in which successful findings are kept and shown (F-0010): the original itself, then the file's own record, then an estimate. */
+export const BASES: readonly Basis[] = ['original', 'record', 'reversal'];
+
+/**
+ * How a DETERMINISTIC_COMPLIANCE finding was reached. A finding that states no basis reads as 'original' when it
+ * hands over a file, 'record' when it hands over none. Undefined for any other state.
+ */
+export function basisOf(finding: Finding): Basis | undefined {
+  if (finding.state !== 'DETERMINISTIC_COMPLIANCE') return undefined;
+  if (finding.basis !== undefined) return finding.basis;
+  return finding.output !== undefined || finding.deviceOutput !== undefined ? 'original' : 'record';
+}
 
 function isWay(value: unknown): value is Way {
   if (typeof value !== 'object' || value === null) return false;
@@ -69,7 +82,7 @@ function checkFinding(way: Way, finding: unknown): Finding {
     throw new Error('a finding has no evidence list');
   }
   if (f.requirement !== undefined && typeof f.requirement !== 'string') throw new Error('a finding has a requirement that is not text');
-  // F-0005: a deterministic state is a proof, and the finding carries what proves it.
+  // A deterministic state is a proof, and the finding carries what proves it.
   if ((f.state === 'DETERMINISTIC_COMPLIANCE' || f.state === 'DETERMINISTIC_VIOLATION') && f.evidence.length === 0) {
     throw new Error(`a finding states ${f.state} with no evidence`);
   }
@@ -92,6 +105,31 @@ function checkFinding(way: Way, finding: unknown): Finding {
       throw new Error('a finding returns a malformed device output');
     }
   }
+  // F-0010: what was found and by what. Edits and a method may come with any state; when they come, they are whole.
+  if (f.edits !== undefined) {
+    const fault = editsFault(f.edits);
+    if (fault) throw new Error(`a finding lists edits, and ${fault}`);
+  }
+  if (f.method !== undefined) {
+    const fault = methodFault(f.method);
+    if (fault) throw new Error(`a finding names a method, and ${fault}`);
+  }
+  if (f.basis !== undefined) {
+    if (!BASES.includes(f.basis)) throw new Error(`a finding names basis ${String(f.basis)}`);
+    if (f.state !== 'DETERMINISTIC_COMPLIANCE') throw new Error(`a finding states a basis with state ${f.state}`);
+    const returns = f.output !== undefined || f.deviceOutput !== undefined;
+    if (f.basis === 'original' && !returns) throw new Error("a finding states basis 'original' and returns no file");
+    if (f.basis === 'record' && returns) throw new Error("a finding states basis 'record' and returns a file; with a record the chosen file is the answer");
+    if (f.basis === 'reversal') {
+      // A reversal is an estimate computed from the file alone. It names the edit it reversed and the method that
+      // did it, and its file says inside that it is one. Anything less is a failed way, never a return.
+      if (f.output === undefined) throw new Error('a finding states a reversal and returns no output in memory');
+      if (f.edits === undefined || f.edits.length === 0) throw new Error('a finding states a reversal and names no edit');
+      if (f.method === undefined) throw new Error('a finding states a reversal and names no method');
+      const fault = reversalFault(f.output, f.method, f.edits);
+      if (fault) throw new Error(`a finding states a reversal, and ${fault}`);
+    }
+  }
   return f as Finding;
 }
 
@@ -100,7 +138,13 @@ function settle(operation: Operation, findings: Finding[], container: Container,
 
   const compliant = of('DETERMINISTIC_COMPLIANCE');
   if (compliant.length > 0) {
-    return { operation, state: 'DETERMINISTIC_COMPLIANCE', deciding: compliant, findings };
+    // Every successful finding is kept: the original first, then the record, then an estimate; way order within each.
+    const rank = (f: Finding) => BASES.indexOf(basisOf(f) as Basis);
+    const deciding = compliant
+      .map((finding, at) => ({ finding, at }))
+      .sort((a, b) => rank(a.finding) - rank(b.finding) || a.at - b.at)
+      .map((entry) => entry.finding);
+    return { operation, state: 'DETERMINISTIC_COMPLIANCE', deciding, findings };
   }
   const violating = of('DETERMINISTIC_VIOLATION');
   if (violating.length > 0) {
@@ -144,9 +188,9 @@ function invalid(operation: Operation, reason: string, head: Uint8Array, unread 
 
 /**
  * Answers both operations for one file.
- * COMPLIANCE if any way returns it (every successful way is kept, in way order); else VIOLATION if any way
- * proves it; else INVALID_INPUT if the container is not a picture or video, or every way that reported could
- * not read it; else NO_DETERMINISTIC_OUTCOME.
+ * COMPLIANCE if any way returns it (every successful finding is kept: basis 'original' first, then 'record', then
+ * 'reversal', way order within each); else VIOLATION if any way proves it; else INVALID_INPUT if the container is
+ * not a picture or video, or every way that reported could not read it; else NO_DETERMINISTIC_OUTCOME.
  */
 export async function gate(input: MediaInput, ways: readonly Way[] = registeredWays()): Promise<GateResult> {
   // A file whose first bytes cannot be read is not a readable picture or video: the gate answers, it never throws.

@@ -40,7 +40,7 @@ export interface EditFound {
   measure: string;
 }
 
-/** The method behind a reversal. `weights` is the SHA-256 of the model file, when there is one. */
+/** The method behind a reversal. `weights` is the SHA-256 of the model file (64 hexadecimal digits, lower case), when there is one. */
 export interface Method {
   name: string;
   version: string;
@@ -69,7 +69,11 @@ export interface Finding {
   output?: Output;
   /** Only with DETERMINISTIC_COMPLIANCE, and never beside `output`: the same original, held by the device. */
   deviceOutput?: DeviceOutput;
-  /** With DETERMINISTIC_COMPLIANCE. Absent reads as 'original' when there is an output, 'record' when there is none. */
+  /**
+   * Only with DETERMINISTIC_COMPLIANCE. Absent reads as 'original' when there is an output, 'record' when there is
+   * none (`basisOf` in core/gate.ts). 'original' needs an output; 'record' has none; 'reversal' needs `output` built
+   * by `reversalOutput` (core/reversal.ts), one or more `edits` and a `method`, or the gate counts the way as failed.
+   */
   basis?: Basis;
   /** Edits found, with any state. One or more are required with basis 'reversal'. */
   edits?: EditFound[];
@@ -136,7 +140,10 @@ export interface MediaInput {
 export interface Verdict {
   operation: Operation;
   state: State;
-  /** The findings that decide the state, in way order. With COMPLIANCE: every successful way. */
+  /**
+   * The findings that decide the state, in way order. With COMPLIANCE: every successful finding, basis 'original'
+   * first, then 'record', then 'reversal', way order within each.
+   */
   deciding: Finding[];
   /** Every finding for this operation, in way order. */
   findings: Finding[];
