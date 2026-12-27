@@ -9,10 +9,13 @@
 #   <toolchains>/w8-assets/app/    the files the app loads at run time; the build copies this folder to dist/w8/
 #       fal-local.onnx, fal-global.onnx   FALdetector (Wang, Wang, Owens, Zhang, Efros; Apache-2.0), converted here
 #       yunet.onnx                        YuNet face detector (Shiqi Yu; MIT)
+#       gen-pe-tiny.onnx                  detector of generated pictures (Deckard618/imdet pe_tiny, from Meta's
+#                                         Perception Encoder; Apache-2.0), as published
 #       ort.wasm.min.mjs, ort-wasm-simd-threaded.mjs, ort-wasm-simd-threaded.wasm   onnxruntime-web (Microsoft; MIT)
 #       LICENSES.txt, manifest.json
 #   <toolchains>/w8-assets/test/   the pair the tests measure on (FALdetector's own examples): the two JPEG files as
-#                                  fetched (the browser run decodes them itself) and each decoded to RGBA
+#                                  fetched (the browser run decodes them itself) and each decoded to RGBA; and two
+#                                  generated pictures from Wikimedia Commons (public domain there), the same way
 #
 # The conversion from the authors' PyTorch checkpoints to ONNX runs here (torch, CPU). The checkpoints are in
 # PyTorch's old pickle format, which torch reads only with weights_only=False; that executes what the pickle names.
@@ -32,6 +35,9 @@ TORCH_VERSION='2.16.0+cpu'
 ONNX_VERSION='1.24.0'
 PILLOW_VERSION='13.0.0'                  # decodes the test pair only; nothing of it ships
 ORT_VERSION='1.31.1'
+IMDET="https://huggingface.co/Deckard618/imdet/resolve/17e493fd263f9195999d01dde1eee78ea8956638"
+COMMONS="https://upload.wikimedia.org/wikipedia/commons"
+AGENT='fishifry-fetch-w8/1 (https://github.com/lastmanupinc-hub/aergane)'   # Wikimedia asks every client to name itself
 
 # name | address | SHA-256
 FILES=(
@@ -46,6 +52,12 @@ FILES=(
   "licenses/yunet-LICENSE|https://huggingface.co/opencv/face_detection_yunet/resolve/main/LICENSE|c83b8120c50ccbd4c4f96edf53141bdd566ebb8f8e9227e415326aa1b1aba958"
   "licenses/onnxruntime-LICENSE|https://raw.githubusercontent.com/microsoft/onnxruntime/v$ORT_VERSION/LICENSE|2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
   "ort-web/ort.tgz|https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-$ORT_VERSION.tgz|bdccdb9fbb9ab537247c0c734e9b1d2b1b338b4f2a09faa58f0dc1cfa27c312c"
+  "imdet/pe_tiny.onnx|$IMDET/pe_tiny/model.onnx|87cf796d2ca7cd20039e17c4be40ff4559f58d16d29410e38e3fb8234e60c10e"
+  "licenses/imdet-LICENSE|$IMDET/LICENSE|8e2a108481b02ee30b246566c3c779174fffe610f950bb880f9608f8c29eb04a"
+  "licenses/imdet-NOTICE|$IMDET/NOTICE|52acf07f669b3ff5c90ed728eeaba34b1b571ac601139d4d51671bdd2581ef22"
+  "licenses/imdet-pe_tiny-LICENSE|$IMDET/pe_tiny/LICENSE-pe_tiny.txt|c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  "gen-examples/generated-1.jpg|$COMMONS/4/40/Rent-A-Hitman.com%2C_Your_Point_%26_Click_Solution%21.jpg|9b1563bcf2faff87bbf6a335db9726b24a1d4ca26db75258194eb116b10f2012"
+  "gen-examples/generated-2.jpg|$COMMONS/8/8b/An_angry_man_with_an_empty_plate%2C_hungry.jpg|ccdd979d0e7741425b2a7fa667f6e2e5b3d526d9f2aa423a73c5a84f650de520"
 )
 # The converted models. The same torch, onnx and checkpoints give these bytes (converted twice here, compared).
 SHA_FAL_LOCAL_ONNX=331895713f303e30d724193d5da6982668935c61cf8125914ed3127ba650cfb2
@@ -62,7 +74,7 @@ for entry in "${FILES[@]}"; do
   if [ ! -f "$path" ] || [ "$(sha "$path")" != "$want" ]; then
     mkdir -p "$(dirname "$path")"
     say "fetching $name"
-    curl -fsSL --retry 3 -o "$path.part" "$url"
+    curl -fsSL --retry 3 -A "$AGENT" -o "$path.part" "$url"
     got="$(sha "$path.part")"
     [ "$got" = "$want" ] || { rm -f "$path.part"; die "$name: SHA-256 is $got, expected $want ($url)"; }
     mv "$path.part" "$path"
@@ -108,6 +120,7 @@ done
 say "both converted models match their SHA-256"
 
 cp "$DL/yunet/yunet.onnx" "$STAGE/app/yunet.onnx"
+cp "$DL/imdet/pe_tiny.onnx" "$STAGE/app/gen-pe-tiny.onnx"
 mkdir "$STAGE/ort"
 tar -xzf "$DL/ort-web/ort.tgz" -C "$STAGE/ort" \
   package/dist/ort.wasm.min.mjs package/dist/ort-wasm-simd-threaded.mjs package/dist/ort-wasm-simd-threaded.wasm
@@ -119,17 +132,22 @@ cp "$STAGE/ort/package/dist/"* "$STAGE/app/"
   printf '\n'; cat "$DL/licenses/faldetector-LICENSE"
   printf '\n%s\n\n' "== YuNet, face_detection_yunet_2023mar.onnx (https://github.com/opencv/opencv_zoo) =="; cat "$DL/licenses/yunet-LICENSE"
   printf '\n%s\n\n' "== onnxruntime-web $ORT_VERSION (https://github.com/microsoft/onnxruntime) =="; cat "$DL/licenses/onnxruntime-LICENSE"
+  printf '\n%s\n' "== Detector of generated pictures, gen-pe-tiny.onnx (https://huggingface.co/Deckard618/imdet, pe_tiny/model.onnx, unchanged but for its file name) =="
+  printf '\n'; cat "$DL/licenses/imdet-LICENSE"; printf '\n'; cat "$DL/licenses/imdet-NOTICE"; printf '\n'; cat "$DL/licenses/imdet-pe_tiny-LICENSE"
 } >"$STAGE/app/LICENSES.txt"
 rm -rf "$STAGE/ort"
 
-say "decoding the test pair"
-cp "$DL/fal-examples/original.jpg" "$DL/fal-examples/modified.jpg" "$STAGE/test/"
-"$VENV/bin/python" -I - "$DL/fal-examples" "$STAGE/test" <<'PY'
+say "decoding the test pictures"
+cp "$DL/fal-examples/original.jpg" "$DL/fal-examples/modified.jpg" "$DL/gen-examples/generated-1.jpg" "$DL/gen-examples/generated-2.jpg" "$STAGE/test/"
+"$VENV/bin/python" -I - "$STAGE/test" <<'PY'
 import struct, sys
-from PIL import Image
-src, out = sys.argv[1:3]
-for name in ('original', 'modified'):
-    im = Image.open(f'{src}/{name}.jpg').convert('RGBA')
+from PIL import Image, ImageOps
+out = sys.argv[1]
+src = out
+for name in ('original', 'modified', 'generated-1', 'generated-2'):
+    im = Image.open(f'{src}/{name}.jpg')
+    if name.startswith('generated'): im = ImageOps.exif_transpose(im).convert('RGB')   # as a browser turns it
+    im = im.convert('RGBA')
     with open(f'{out}/{name}.rgba', 'wb') as f:      # width, height (32 bits, little endian), then RGBA rows
         f.write(struct.pack('<II', im.width, im.height)); f.write(im.tobytes())
 PY
@@ -137,7 +155,7 @@ PY
 ( cd "$STAGE/app" && {
     printf '{\n'
     first=1
-    for f in LICENSES.txt fal-global.onnx fal-local.onnx ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm ort.wasm.min.mjs yunet.onnx; do
+    for f in LICENSES.txt fal-global.onnx fal-local.onnx gen-pe-tiny.onnx ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm ort.wasm.min.mjs yunet.onnx; do
       [ $first = 1 ] || printf ',\n'; first=0
       printf '  "%s": { "bytes": %s, "sha256": "%s" }' "$f" "$(stat -c %s "$f")" "$(sha "$f")"
     done
@@ -149,4 +167,4 @@ mv "$STAGE" "$OUT"; rm -rf "$OUT.old"; trap - EXIT
 chmod -R a+rX "$OUT"
 say "ready: $OUT"
 cat "$OUT/app/manifest.json"
-( cd "$OUT/test" && sha256sum original.rgba modified.rgba )
+( cd "$OUT/test" && sha256sum original.rgba modified.rgba generated-1.rgba generated-2.rgba )

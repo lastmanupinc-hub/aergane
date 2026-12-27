@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url';
 
 import { reversalFault } from '../src/core/reversal.ts';
 import type { Finding, MediaInput, Raster } from '../src/core/types.ts';
-import { makeWay, METHOD, read, WARPED_FROM } from '../src/ways/W8/index.ts';
+import { makeWay, METHOD, read, readGeneration, SIGN_FROM, WARPED_FROM } from '../src/ways/W8/index.ts';
 import { meanSquaredError } from '../src/ways/W8/math.ts';
 import { MODELS, openModels } from '../src/ways/W8/models.ts';
 import type { Assets } from '../src/ways/W8/models.ts';
@@ -106,4 +106,47 @@ test('W8 model: the picture before the edit is not "improved": no edit found, no
   assert.equal(found.state, 'NO_DETERMINISTIC_OUTCOME');
   assert.equal(found.output, undefined);
   assert.equal(found.edits, undefined);
+});
+
+// The detector of generated pictures (Deckard618/imdet pe_tiny), on two generated pictures from Wikimedia Commons
+// (public domain there: "Rent-A-Hitman.com, Your Point & Click Solution!.jpg" and "An angry man with an empty plate,
+// hungry.jpg") and on the two photographs of the pair. Its value is a sign in `edits`, never a verdict.
+const detectorPresent = present && existsSync(join(dir, 'app', MODELS.detector.file)) && existsSync(join(dir, 'test', 'generated-1.rgba'));
+if (present && !detectorPresent && process.env.FISHIFRY_W8_REQUIRED === '1') throw new Error(`W8's detector is not in ${dir}: run projects/fishifry/fetch-w8 again`);
+const skipDetector = detectorPresent ? false : `W8's detector and its pictures are not in ${dir}; run projects/fishifry/fetch-w8`;
+const unAi = (findings: Finding[]): Finding => findings.find((f) => f.operation === 'un-ai')!;
+/** The detector's value for the edited photograph of the pair, when its pixels are the measured ones. Measured on the Sprite, 2026-12-27. */
+const MODIFIED_VALUE = '0.0961';
+
+test('W8 detector: two generated pictures carry signs of full generation, named in edits; nothing is returned; the same twice', { skip: skipDetector, timeout: 600_000 }, async (t) => {
+  for (const name of ['generated-1', 'generated-2']) {
+    const raster = picture(name);
+    const first = unAi(await way.probe(inputOf(raster)));
+    t.diagnostic(`${name}: ${first.edits?.[0]?.measure ?? first.condition}`);
+    assert.equal(first.state, 'NO_DETERMINISTIC_OUTCOME');
+    assert.equal(first.output, undefined);
+    assert.equal(first.basis, undefined);
+    assert.equal(first.edits?.length, 1);
+    assert.match(first.edits![0]!.kind, /signs of full generation \(a score, not proof\)/);
+    assert.match(first.condition, /a sign, not proof/);
+    assert.deepEqual(unAi(await way.probe(inputOf(raster))), first);
+  }
+});
+
+test('W8 detector: the two photographs of the pair carry no sign it counts, and the finding says that is not proof', { skip: skipDetector, timeout: 600_000 }, async (t) => {
+  const models = await openModels(assets);
+  const values: Record<string, number> = {};
+  try {
+    for (const name of ['original', 'modified']) values[name] = await readGeneration(picture(name), models);
+  } finally {
+    await models.release();
+  }
+  t.diagnostic(`the detector's value: before the edit ${values.original}, edited ${values.modified}`);
+  assert.ok(values.original! < SIGN_FROM && values.modified! < SIGN_FROM);
+  if (hash(picture('modified').data) === PAIR.modified) assert.equal(values.modified!.toFixed(4), MODIFIED_VALUE);
+  const found = unAi(await way.probe(inputOf(picture('original'))));
+  assert.equal(found.state, 'NO_DETERMINISTIC_OUTCOME');
+  assert.equal(found.edits, undefined);
+  assert.equal(found.output, undefined);
+  assert.match(found.condition, /not proof that it is a photograph/);
 });

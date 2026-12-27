@@ -12,11 +12,15 @@
 // and the way loads them from there, each checked against its SHA-256 before use. In a build without them W8
 // answers NO_DETERMINISTIC_OUTCOME and names the missing file.
 //
-// W7, W9 and W10 are registered the same way, one line each, when their folders export `way` and their tests pass.
+// W7 (blind reversal) is fixed mathematics over the decoded pixels: no model, no file of its own. It grows kind by
+// kind in its own folder; this line stays as it is.
+//
+// W9 and W10 are registered the same way, one line each, when their folders export `way` and their tests pass.
 
 export { way as W1 } from './W1/index.ts';
 export { way as W2 } from './W2/index.ts';
 export { way as W4 } from './W4/index.ts';
 export { way as W5 } from './W5/index.ts';
 export { way as W6 } from './W6/index.ts';
+export { way as W7 } from './W7/index.ts';
 export { way as W8 } from './W8/index.ts';

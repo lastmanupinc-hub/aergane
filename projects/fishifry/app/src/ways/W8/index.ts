@@ -14,12 +14,16 @@
 //    one thread, W8's own arithmetic around it (math.ts), the core's fixed PNG encoder. No random draw, no clock.
 // 3. Said to be an estimate: the output is built by the core's `reversalOutput`, which writes it into the file.
 // 4. Licences: Apache-2.0 (FALdetector), MIT (YuNet, onnxruntime-web); their texts ship beside the models.
+//
+// For "un-AI" nothing is reversed. A small detector (Deckard618/imdet pe_tiny, Apache-2.0) gives a value that the
+// whole picture was generated; from SIGN_FROM it is named in `edits` under NO_DETERMINISTIC_OUTCOME: a sign, never
+// proof, never a verdict (F-0010; meta-gate M4).
 
 import { reversalOutput } from '../../core/reversal.ts';
 import type { EditFound, Finding, MediaInput, Method, Raster, Way } from '../../core/types.ts';
 import { ask, bySize, cropFor, decode, distinct, FITS } from './face.ts';
 import type { Face } from './face.ts';
-import { crop, flowStats, netSize, resize, reverseInBox, sigmoid, tensor } from './math.ts';
+import { crop, DETECTOR_SIDE, detectorInput, flowStats, netSize, resize, reverseInBox, sigmoid, tensor } from './math.ts';
 import type { Box, FlowStats } from './math.ts';
 import { MODELS, openModels, RUNTIME, RUNTIME_LINE, Unavailable, webAssets } from './models.ts';
 import type { Models } from './models.ts';
@@ -210,22 +214,86 @@ export function unfilterFinding(reading: Reading, picture: { width: number; heig
   );
 }
 
-/** The answer for "un-AI": this build carries no model for it, and says what would change that. */
-export function unAiFinding(): Finding {
+/** The whole picture counts as carrying signs of generation from this value of the detector (0 to 1). */
+export const SIGN_FROM = 0.9;
+
+/** The detector's value, 0 to 1, that the whole picture was made by a generator. A score: a sign, never proof. */
+export async function readGeneration(picture: Raster, models: Models): Promise<number> {
+  const out = await models.run('detector', detectorInput(picture), [1, 3, DETECTOR_SIDE, DETECTOR_SIDE]);
+  const logits = Object.values(out)[0];
+  if (!logits || logits.length !== 2 || logits[0] !== logits[0] || logits[1] !== logits[1]) throw new Error("the detector's output is not two numbers");
+  return sigmoid(logits[0]! - logits[1]!); // the softmax of (generated, photograph), first entry
+}
+
+const NO_AI_REVERSAL = [
+  'AI retouching: the published reversal models (FRRffusion, DeltaFRR) have no code or weights released.',
+  'AI fill: what was under a fill is not in the file; published models can name the region (TruFor, CAT-Net, IML-ViT) but none returns the earlier picture, and they are too large for a phone or licensed for non-profit use only.',
+];
+const DETECTOR_LIMITS =
+  'The detector\'s authors: "A score is a probability, not proof." "Recent generators are missed about 30-35% of the time by the PE models." ' +
+  '"Compression, resizing, screenshots, filters and edits change the scores." ' +
+  '"Do not use a score as the only basis for a decision about a person (legal, disciplinary, professional, journalistic or other)."';
+const DETECTOR_MEASURED =
+  `Measured for this build on 32 fixed pictures: 10 of 12 generated pictures reached ${SIGN_FROM} and none of 20 photographs did; ` +
+  '3 of the 20 photographs were above 0.5. A small sample, and the value counted from was set on it.';
+const PROOF = "Proof: the file's own record or the generator's mark (ways W5 and W10); or the picture's source, from the person who sent it.";
+
+/** What the detector of generated pictures gave for this file: its value, or why it did not run. Absent: it was not asked. */
+export type Looked = { value: number; width: number; height: number } | { fault: string; requirement?: string };
+
+/**
+ * The answer for "un-AI". No model in this build reverses an AI edit, so the state is always NO_DETERMINISTIC_OUTCOME.
+ * A detector's value that the whole picture was generated is a sign: it is named in `edits`, and decides nothing.
+ */
+export function unAiFinding(looked?: Looked): Finding {
+  const base = { way: 'W8', operation: 'un-ai', state: 'NO_DETERMINISTIC_OUTCOME' } as const;
+  if (!looked || 'fault' in looked) {
+    return {
+      ...base,
+      condition:
+        (looked
+          ? `The detector of signs of full generation could not be run (${looked.fault}). `
+          : 'No trained model looked at this file for AI: the detector of signs of full generation reads a decoded picture and was not run. ') +
+        'This build carries no model that finds an AI edit and reverses it. Nothing was looked for, so this says nothing about whether AI was used.',
+      evidence: [...NO_AI_REVERSAL, `Full generation: ${MODELS.detector.title} gives a score, which proves nothing; it was not run for this file.`],
+      requirement:
+        (looked?.requirement ? `${looked.requirement} ` : '') +
+        "The authors of a reversal model for AI retouching publishing its weights under a licence that allows this use; or the file's own record or the generator's mark (ways W5 and W10); or the picture as it was before, from the person who sent it.",
+    };
+  }
+  const value = looked.value.toFixed(3);
+  const evidence = [
+    `${MODELS.detector.title}, file SHA-256 ${MODELS.detector.sha256}.`,
+    `It read the whole ${looked.width} by ${looked.height} picture as its centre square, reduced to ${DETECTOR_SIDE} by ${DETECTOR_SIDE}, and gave ${value} that it was generated (0 to 1).`,
+    RUNTIME_LINE,
+    DETECTOR_MEASURED,
+    DETECTOR_LIMITS,
+    ...NO_AI_REVERSAL,
+  ];
+  if (looked.value >= SIGN_FROM) {
+    return {
+      ...base,
+      condition:
+        `A trained detector reads signs that this whole picture was made by a generator: ${value} on its scale of 0 to 1 (counted from ${SIGN_FROM}). ` +
+        'That is a sign, not proof: photographs are sometimes scored high. Nothing is returned, and it is not proof of who sent the picture or who is in it.',
+      evidence,
+      requirement: PROOF,
+      edits: [
+        {
+          kind: 'signs of full generation (a score, not proof)',
+          where: `the whole ${looked.width} by ${looked.height} picture, read as its centre square reduced to ${DETECTOR_SIDE} by ${DETECTOR_SIDE}`,
+          measure: `the detector gives ${value} that the picture was generated (0 to 1; counted from ${SIGN_FROM})`,
+        },
+      ],
+    };
+  }
   return {
-    way: 'W8',
-    operation: 'un-ai',
-    state: 'NO_DETERMINISTIC_OUTCOME',
+    ...base,
     condition:
-      'This build carries no trained model that finds an AI edit and reverses it, and none that reads signs of full generation. ' +
-      'Nothing was looked for, so this says nothing about whether AI was used.',
-    evidence: [
-      'AI retouching: the published reversal models (FRRffusion, DeltaFRR) have no code or weights released.',
-      'AI fill: what was under a fill is not in the file; published models can name the region (TruFor, CAT-Net, IML-ViT) but none returns the earlier picture, and they are too large for a phone or licensed for non-profit use only.',
-      'Full generation: published detectors give a score, which proves nothing; one small enough for the phone has not been measured for this build.',
-    ],
-    requirement:
-      "The authors of a reversal model for AI retouching publishing its weights under a licence that allows this use; or the file's own record or the generator's mark (ways W5 and W10); or the picture as it was before, from the person who sent it.",
+      `A trained detector looked for signs that this whole picture was made by a generator and found none it counts: ${value} on its scale of 0 to 1 (counted from ${SIGN_FROM}). ` +
+      'That is not proof that it is a photograph: the detector misses about a third of the pictures of recent generators, and it does not look for an AI edit inside a photograph.',
+    evidence,
+    requirement: PROOF,
   };
 }
 
@@ -236,7 +304,7 @@ export function makeWay(opener: () => Promise<Models>): Way {
   return {
     id: 'W8',
     async probe(input: MediaInput): Promise<Finding[]> {
-      const unAi = unAiFinding();
+      let unAi = unAiFinding();
       if (input.container?.kind === 'video') {
         return [
           open(
@@ -270,6 +338,12 @@ export function makeWay(opener: () => Promise<Models>): Way {
         return [open(`The trained model could not be started: ${message(error)}.`, requirement), unAi];
       }
       try {
+        // The detector first: it is small, and its answer stands whatever happens to the large models after it.
+        try {
+          unAi = unAiFinding({ value: await readGeneration(picture, models), width: picture.width, height: picture.height });
+        } catch (error) {
+          unAi = unAiFinding({ fault: message(error), requirement: error instanceof Unavailable ? error.requirement : undefined });
+        }
         return [unfilterFinding(await read(picture, models), picture), unAi];
       } catch (error) {
         if (error instanceof Unavailable) return [open(`The trained model could not be run: ${error.message}.`, error.requirement), unAi];

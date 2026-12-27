@@ -8,8 +8,8 @@ import { test } from 'node:test';
 import { reversalFault } from '../src/core/reversal.ts';
 import type { Finding, MediaInput, Raster } from '../src/core/types.ts';
 import { ask, cropFor, decode, distinct, INPUT } from '../src/ways/W8/face.ts';
-import { makeWay, METHOD, MIN_MOVE, WARPED_FROM } from '../src/ways/W8/index.ts';
-import { exp, flowStats, meanSquaredError, netSize, resize, reverseInBox, sigmoid, tensor } from '../src/ways/W8/math.ts';
+import { makeWay, METHOD, MIN_MOVE, SIGN_FROM, unAiFinding, WARPED_FROM } from '../src/ways/W8/index.ts';
+import { detectorInput, exp, flowStats, meanSquaredError, netSize, resize, reverseInBox, sigmoid, tensor } from '../src/ways/W8/math.ts';
 import { engineFault, MODELS, sha256, Unavailable } from '../src/ways/W8/models.ts';
 import type { ModelName, Models } from '../src/ways/W8/models.ts';
 
@@ -138,11 +138,13 @@ test('W8 faces: the detector\'s grid is read into picture pixels; overlapping bo
 });
 
 /** Stand-in models: one face (seen when the picture is fitted into 640, not again at 320), a classifier value, and a flow field made for the size asked. */
-function standIn(logit: number, flow: (width: number, height: number) => Float32Array, face = true): Models & { runs: ModelName[] } {
+function standIn(logit: number, flow: (width: number, height: number) => Float32Array, face = true, detector: readonly number[] = [-1, 1]): Models & { runs: ModelName[] } {
   const runs: ModelName[] = [];
   return {
     runs,
     async run(model, _data, dims) {
+      // The detector of generated pictures answers (generated, photograph); `runs` lists the reversal's models only.
+      if (model === 'detector') return { logits: new Float32Array(detector) };
       runs.push(model);
       if (model === 'yunet') return face && runs.filter((m) => m === 'yunet').length === 1 ? oneFace(300, 200, 100, 130) : oneFace(300, 200, 100, 130, 0.2);
       if (model === 'global') return { logit: new Float32Array([logit]) };
@@ -247,4 +249,65 @@ test('W8 engine: an engine without WebAssembly SIMD is refused by name; SHA-256 
   assert.match(engineFault({})!.message, /no WebAssembly/);
   assert.match(engineFault({ WebAssembly: { validate: () => false } })!.requirement, /iOS 16\.4/);
   assert.equal(await sha256(new TextEncoder().encode('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+
+test('W8 detector input: the centre square at 256, value / 255, and no resize when the shorter side is 256 already', () => {
+  const wide = pattern(259, 256);
+  const input = detectorInput(wide);
+  assert.equal(input.length, 3 * 256 * 256);
+  // 259 - 256 = 3 columns over; half of it, 1.5, goes to the even neighbour: 2 columns are left out on the left
+  for (const [x, y] of [[0, 0], [255, 255], [17, 200]] as const) {
+    for (let c = 0; c < 3; c++) assert.equal(input[c * 65536 + y * 256 + x], Math.fround(wide.data[(y * 259 + x + 2) * 4 + c]! / 255));
+  }
+  // 1 row over: half of it, 0.5, goes to 0
+  const tall = pattern(256, 257);
+  assert.equal(detectorInput(tall)[256], Math.fround(tall.data[256 * 4]! / 255));
+  const big = detectorInput(pattern(1200, 800));
+  assert.equal(big.length, 3 * 65536);
+  for (const v of big) assert.ok(v >= 0 && v <= 1);
+  assert.equal(hash(new Uint8Array(big.buffer)), hash(new Uint8Array(detectorInput(pattern(1200, 800)).buffer)));
+});
+
+test('W8 un-AI: a detector value is a sign named in edits under NO_DETERMINISTIC_OUTCOME; never an output, a basis or another state', async () => {
+  const raster = pattern(640, 480);
+  const asked: MediaInput = {
+    name: 'received.jpg', size: 1, read: async () => new Uint8Array(0),
+    container: { format: 'jpeg', kind: 'picture', mime: 'image/jpeg', detail: 'test' }, pixels: async () => raster,
+  };
+  const still = (w: number, h: number) => new Float32Array(2 * w * h);
+  const unAi = async (detector: readonly number[]): Promise<Finding> =>
+    (await makeWay(async () => standIn(-5, still, true, detector)).probe(asked)).find((f) => f.operation === 'un-ai')!;
+
+  const sign = await unAi([2, -1]); // softmax first entry 0.953
+  assert.equal(sign.state, 'NO_DETERMINISTIC_OUTCOME');
+  assert.equal(sign.output, undefined);
+  assert.equal(sign.basis, undefined);
+  assert.equal(sign.method, undefined);
+  assert.equal(sign.edits?.length, 1);
+  assert.match(sign.edits![0]!.kind, /signs of full generation \(a score, not proof\)/);
+  assert.match(sign.edits![0]!.measure, /0\.953/);
+  assert.match(sign.edits![0]!.where, /640 by 480/);
+  assert.match(sign.condition, /a sign, not proof/);
+  assert.ok(sign.evidence.some((line) => line.includes(MODELS.detector.sha256)));
+  assert.deepEqual(await unAi([2, -1]), sign);
+
+  const none = await unAi([-1, 1]); // 0.119
+  assert.equal(none.state, 'NO_DETERMINISTIC_OUTCOME');
+  assert.equal(none.edits, undefined);
+  assert.equal(none.output, undefined);
+  assert.match(none.condition, /not proof that it is a photograph/);
+
+  // a detector that fails takes nothing from the other finding, and is named
+  const broken = await makeWay(async () => standIn(-5, still, true, [NaN, 0])).probe(asked);
+  assert.equal(broken.length, 2);
+  assert.match(broken.find((f) => f.operation === 'un-ai')!.condition, /could not be run \(the detector's output is not two numbers\)/);
+  assert.match(broken.find((f) => f.operation === 'unfilter')!.condition, /found none it can reverse/);
+
+  // the value counted from, and a file nothing looked at
+  assert.equal(unAiFinding({ value: SIGN_FROM, width: 10, height: 10 }).edits?.length, 1);
+  assert.equal(unAiFinding({ value: SIGN_FROM - 0.0001, width: 10, height: 10 }).edits, undefined);
+  const notAsked = unAiFinding();
+  assert.equal(notAsked.state, 'NO_DETERMINISTIC_OUTCOME');
+  assert.equal(notAsked.edits, undefined);
+  assert.match(notAsked.condition, /says nothing about whether AI was used/);
 });

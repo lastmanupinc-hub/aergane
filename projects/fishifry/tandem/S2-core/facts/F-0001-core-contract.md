@@ -23,6 +23,7 @@
 - After step 4: see F-0004-considered.md.
 - After step 5: see F-0005-texts.md.
 - After step 6: see F-0006-w8-registered.md.
+- After step 7: see F-0007-w7-registered-final-runs.md.
 
 ## Not yet done (in order)
 4. Done in step 2: `input.pixels` (F-0002-pixels.md).
@@ -30,7 +31,7 @@
 6. Done in step 4: the considered record knows W7 to W10 (F-0004-considered.md).
 7. Done in step 5: the texts say the corrected goal (F-0005-texts.md).
 7b. Done in step 6: W8 registered, the content policy, the build's `dist/w8/`, the licences line (F-0006-w8-registered.md).
-8. Then, in the order of F-0006's "Open": a fixture W8 reverses in `test/e2e/run.mjs`; W7's registry line when its tests pass (W9, W10 as their folders appear); the final runs: typecheck, `npm test`, build, the three browser runs (`test/e2e/run.mjs`, `pixels.mjs`, `screen.mjs`, each with `--playwright ~/toolchains/playwright`), and `FISHIFRY_W8_REQUIRED=1 projects/fishifry/build-android`.
+8. Done in step 7: W7 registered; a reversal of W7 and of W8 in `test/e2e/run.mjs`; the final runs; both Android packages with the models (F-0007-w7-registered-final-runs.md). Left: W9 and W10 lines if their folders appear, and the packages built once more after the neighbours' last step.
 
 ## The check while neighbours write
-W7 and W8 are being written in the same tree. A check of this door leaves out type errors and tests under `src/ways/W7`, `W9`, `W10` and `test/W7.*`, `W9.*`, `W10.*` until the final run, which takes everything. W8 is registered (step 6), so its files and tests are in every check, with `FISHIFRY_W8_REQUIRED=1`.
+W7 and W8 are registered, so their sources and tests are in every check (`FISHIFRY_W8_REQUIRED=1`). Both are still being extended in the same tree (W7 kind by kind, W8's `math.ts`): a check can fail on a file a neighbour is in the middle of writing; read `git status` and the neighbour's CURRENT.md before calling it this door's fault.

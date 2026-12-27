@@ -64,6 +64,15 @@ function cubic(x: number, a: number): number {
   return 0;
 }
 
+/** The tent kernel: weight 1 at the sample, falling to 0 one sample away. */
+function tent(x: number): number {
+  const t = x < 0 ? -x : x;
+  return t < 1 ? 1 - t : 0;
+}
+
+/** Which kernel a resize weighs its samples with. */
+export type Kernel = 'cubic' | 'linear';
+
 interface Taps {
   first: Int32Array;
   count: Int32Array;
@@ -71,11 +80,11 @@ interface Taps {
   span: number;
 }
 
-/** For each output sample, which input samples it reads and with what weights (cubic, a = -0.5, widened when shrinking). */
-function taps(inSize: number, outSize: number): Taps {
+/** For each output sample, which input samples it reads and with what weights (cubic with a = -0.5, or the tent; widened when shrinking). */
+function taps(inSize: number, outSize: number, kernel: Kernel): Taps {
   const scale = inSize / outSize;
   const filterScale = scale > 1 ? scale : 1;
-  const support = 2 * filterScale;
+  const support = (kernel === 'linear' ? 1 : 2) * filterScale;
   const span = Math.ceil(support) * 2 + 1;
   const first = new Int32Array(outSize);
   const count = new Int32Array(outSize);
@@ -86,7 +95,8 @@ function taps(inSize: number, outSize: number): Taps {
     const hi = clampInt(Math.floor(center + support + 0.5), 0, inSize);
     let sum = 0;
     for (let x = lo; x < hi; x++) {
-      const w = cubic((x - center + 0.5) / filterScale, -0.5);
+      const at = (x - center + 0.5) / filterScale;
+      const w = kernel === 'linear' ? tent(at) : cubic(at, -0.5);
       weights[i * span + (x - lo)] = w;
       sum += w;
     }
@@ -100,12 +110,13 @@ function taps(inSize: number, outSize: number): Taps {
 /**
  * A raster at another size: separable cubic convolution (a = -0.5), the kernel widened by the shrink factor so
  * shrinking averages instead of skipping. The scheme of the resize FALdetector's authors used (Pillow's BICUBIC),
- * written again here; rounded to 8 bits once, at the end.
+ * written again here; rounded to 8 bits once, at the end. With kernel 'linear' the tent replaces the cubic (Pillow's
+ * BILINEAR, which the generation detector's authors resized with).
  */
-export function resize(src: Raster, width: number, height: number): Raster {
+export function resize(src: Raster, width: number, height: number, kernel: Kernel = 'cubic'): Raster {
   if (width === src.width && height === src.height) return { width, height, data: new Uint8ClampedArray(src.data) };
-  const tx = taps(src.width, width);
-  const ty = taps(src.height, height);
+  const tx = taps(src.width, width, kernel);
+  const ty = taps(src.height, height, kernel);
   const mid = new Float32Array(width * src.height * 4);
   for (let y = 0; y < src.height; y++) {
     const row = y * src.width * 4;
@@ -156,6 +167,38 @@ export function tensor(src: Raster): Float32Array {
     out[i] = (src.data[i * 4]! / 255 - MEAN[0]) / STD[0];
     out[plane + i] = (src.data[i * 4 + 1]! / 255 - MEAN[1]) / STD[1];
     out[plane * 2 + i] = (src.data[i * 4 + 2]! / 255 - MEAN[2]) / STD[2];
+  }
+  return out;
+}
+
+/** The side of the square the generation detector reads. */
+export const DETECTOR_SIDE = 256;
+
+/** Half of d rounded to an integer, a half going to the even neighbour (the rounding the detector's authors cropped with). */
+function halfToEven(d: number): number {
+  const half = Math.floor(d / 2);
+  return d % 2 === 0 || half % 2 === 0 ? half : half + 1;
+}
+
+/**
+ * A whole picture as the generation detector's input, as its card states it: the shorter side to 256 (linear, the
+ * longer side in proportion, rounded down), the centre square of 256, then three planes R, G, B of value / 255.
+ * Transparency is not read.
+ */
+export function detectorInput(src: Raster): Float32Array {
+  const S = DETECTOR_SIDE;
+  const width = src.width <= src.height ? S : Math.floor((S * src.width) / src.height);
+  const height = src.width <= src.height ? Math.floor((S * src.height) / src.width) : S;
+  const small = resize(src, width, height, 'linear');
+  const left = halfToEven(width - S), top = halfToEven(height - S);
+  const out = new Float32Array(S * S * 3);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const p = ((top + y) * width + left + x) * 4, i = y * S + x;
+      out[i] = small.data[p]! / 255;
+      out[S * S + i] = small.data[p + 1]! / 255;
+      out[S * S * 2 + i] = small.data[p + 2]! / 255;
+    }
   }
   return out;
 }

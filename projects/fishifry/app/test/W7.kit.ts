@@ -163,3 +163,73 @@ export function decodePng(png: Uint8Array): Raster {
   }
   return { width, height, data };
 }
+
+/**
+ * A resizer, written apart from the way's code: the picture made `up / down` times larger. Output pixel (i, j) reads
+ * the smaller picture at ((i + 0.5) * down / up - 0.5, (j + 0.5) * down / up - 0.5); edge pixels repeat; `kernel` is
+ * 'nearest', 'linear' or a cubic's `a` (Keys). One rounding at the end, half up, by default; `round` may differ.
+ */
+export function enlarge(
+  raster: Raster,
+  up: number,
+  down: number,
+  kernel: 'nearest' | 'linear' | number,
+  round: (value: number) => number = (v) => Math.floor(v + 0.5),
+): Raster {
+  const width = (raster.width * up) / down;
+  const height = (raster.height * up) / down;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const weigh = (d: number): number => {
+    const x = Math.abs(d);
+    if (kernel === 'nearest') return 0;
+    if (kernel === 'linear') return x < 1 ? 1 - x : 0;
+    if (x <= 1) return (kernel + 2) * x * x * x - (kernel + 3) * x * x + 1;
+    if (x < 2) return kernel * x * x * x - 5 * kernel * x * x + 8 * kernel * x - 4 * kernel;
+    return 0;
+  };
+  const at = (x: number, y: number, c: number): number =>
+    raster.data[(Math.min(raster.height - 1, Math.max(0, y)) * raster.width + Math.min(raster.width - 1, Math.max(0, x))) * 4 + c]!;
+  for (let j = 0; j < height; j += 1) {
+    const cy = ((j + 0.5) * down) / up - 0.5;
+    for (let i = 0; i < width; i += 1) {
+      const cx = ((i + 0.5) * down) / up - 0.5;
+      for (let c = 0; c < 3; c += 1) {
+        let sum = 0;
+        if (kernel === 'nearest') {
+          sum = at(Math.floor(((2 * i + 1) * down) / (2 * up)), Math.floor(((2 * j + 1) * down) / (2 * up)), c);
+        } else {
+          for (let y = Math.floor(cy) - 1; y <= Math.floor(cy) + 2; y += 1) {
+            const wy = weigh(cy - y);
+            if (wy === 0) continue;
+            for (let x = Math.floor(cx) - 1; x <= Math.floor(cx) + 2; x += 1) sum += wy * weigh(cx - x) * at(x, y, c);
+          }
+        }
+        data[(j * width + i) * 4 + c] = Math.min(255, Math.max(0, round(sum)));
+      }
+      data[(j * width + i) * 4 + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
+/** A raster with every colour sample replaced by the rounded mean of the (2 r + 1) x (2 r + 1) samples around it: a picture with nothing fine in it. */
+export function soften(raster: Raster, r: number): Raster {
+  const { width, height } = raster;
+  const data = new Uint8ClampedArray(raster.data);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        let sum = 0;
+        let n = 0;
+        for (let v = Math.max(0, y - r); v <= Math.min(height - 1, y + r); v += 1) {
+          for (let u = Math.max(0, x - r); u <= Math.min(width - 1, x + r); u += 1) {
+            sum += raster.data[(v * width + u) * 4 + c]!;
+            n += 1;
+          }
+        }
+        data[(y * width + x) * 4 + c] = Math.round(sum / n);
+      }
+    }
+  }
+  return { width, height, data };
+}

@@ -2,7 +2,7 @@
 // fetches each against the SHA-256 named here and the build copies them beside the app (dist/w8/). Before a file is
 // used its bytes are hashed again on the device; a file that is not the one named here is not run.
 
-export type ModelName = 'yunet' | 'global' | 'local';
+export type ModelName = 'yunet' | 'global' | 'local' | 'detector';
 
 export interface FileIdentity {
   file: string;
@@ -27,6 +27,11 @@ export const MODELS: Record<ModelName, FileIdentity & { title: string; from?: st
     file: 'fal-local.onnx',
     sha256: '331895713f303e30d724193d5da6982668935c61cf8125914ed3127ba650cfb2',
     from: 'f4413d59e61f6ecb2960263385e3b17e248acd3d1db4575666c0a02d121c7aaa',
+  },
+  detector: {
+    title: "PE-Core Tiny detector of generated pictures (Deckard618/imdet pe_tiny, trained from Meta's Perception Encoder; Apache-2.0)",
+    file: 'gen-pe-tiny.onnx',
+    sha256: '87cf796d2ca7cd20039e17c4be40ff4559f58d16d29410e38e3fb8234e60c10e',
   },
 };
 
