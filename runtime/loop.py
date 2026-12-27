@@ -46,6 +46,14 @@ LOCK = threading.Lock()
 LIMIT = re.compile(r"usage limit|credit balance|rate_limit|billing", re.I)
 
 
+def feed(pipe, data):
+    try:
+        pipe.write(data)
+        pipe.close()
+    except OSError:
+        pass  # the program ended without reading; its exit is handled where it is read
+
+
 def text(path):
     return path.read_text(encoding="utf-8").strip() if path.exists() else ""
 
@@ -90,9 +98,16 @@ class Loop:
         cmd = ["claude", "-p", "--model", self.args.model, "--output-format", "stream-json", "--verbose",
                "--json-schema", json.dumps(ANSWER), "--max-turns", str(self.args.turns),
                "--disallowedTools", "Agent,Task,Workflow", "--dangerously-skip-permissions"]
-        run = subprocess.run(cmd, input=packet.encode(), cwd=HOME, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        run = subprocess.Popen(cmd, cwd=HOME, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        threading.Thread(target=feed, args=(run.stdin, packet.encode()), daemon=True).start()
+        # With LOOP_FILM set, every event is kept there with the second it arrived. The folder lies outside the home.
+        film = open(Path(os.environ["LOOP_FILM"], f"{self.door or 'primary'}-{time.time():.0f}.jsonl"), "w", encoding="utf-8") if os.environ.get("LOOP_FILM") else None
         answer, error, calls = None, "", {}
-        for line in run.stdout.decode("utf-8", "replace").splitlines():
+        for raw in run.stdout:
+            line = raw.decode("utf-8", "replace")
+            if film:
+                film.write(json.dumps([round(time.time(), 2), line.rstrip()], ensure_ascii=False) + "\n")
+                film.flush()
             try:
                 event = json.loads(line)
             except ValueError:
@@ -104,6 +119,9 @@ class Loop:
                 answer = event.get("structured_output")
                 if event.get("is_error") or answer is None:
                     error = str(event.get("result") or event.get("subtype") or "no answer")[:400]
+        run.wait()
+        if film:
+            film.close()
         if not calls and not answer and not error:
             error = f"claude ended with exit code {run.returncode} and no result"
         price = PRICES.get(self.args.model, (8, 40, .2))
