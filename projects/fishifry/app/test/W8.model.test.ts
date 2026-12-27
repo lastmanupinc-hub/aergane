@@ -1,0 +1,97 @@
+// W8 with its real models, in the runtime that ships (onnxruntime-web, WebAssembly, one thread), on the pair
+// FALdetector's own repository carries: examples/original.jpg and examples/modified.jpg, the second made from the
+// first with Photoshop's Face-Aware Liquify by the model's authors (Apache-2.0 with the repository). The known edit
+// is theirs; the reversal is measured against the picture before the edit.
+//
+// The models, the runtime and the pair are not in the home. `projects/fishifry/fetch-w8` puts them in
+// ~/toolchains/w8-assets (or FISHIFRY_W8_ASSETS). Where they are absent these tests are skipped and say so; set
+// FISHIFRY_W8_REQUIRED=1 to make their absence a failure.
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+import { reversalFault } from '../src/core/reversal.ts';
+import type { Finding, MediaInput, Raster } from '../src/core/types.ts';
+import { makeWay, METHOD, read, WARPED_FROM } from '../src/ways/W8/index.ts';
+import { meanSquaredError } from '../src/ways/W8/math.ts';
+import { MODELS, openModels } from '../src/ways/W8/models.ts';
+import type { Assets } from '../src/ways/W8/models.ts';
+
+const dir = process.env.FISHIFRY_W8_ASSETS ?? join(homedir(), 'toolchains', 'w8-assets');
+const present = existsSync(join(dir, 'app', MODELS.local.file)) && existsSync(join(dir, 'test', 'modified.rgba'));
+if (!present && process.env.FISHIFRY_W8_REQUIRED === '1') throw new Error(`W8's models are not in ${dir}: run projects/fishifry/fetch-w8`);
+const skip = present ? false : `W8's models are not in ${dir}; run projects/fishifry/fetch-w8`;
+
+const assets: Assets = {
+  bytes: async (file) => new Uint8Array(await readFile(join(dir, 'app', file))),
+  module: (file) => import(pathToFileURL(join(dir, 'app', file)).href),
+};
+
+/** One of the pair, as fetch-w8 decoded it: width, height (32 bits, little endian), then RGBA rows. */
+function picture(name: string): Raster {
+  const bytes = readFileSync(join(dir, 'test', `${name}.rgba`));
+  const width = bytes.readUInt32LE(0), height = bytes.readUInt32LE(4);
+  return { width, height, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset + 8, width * height * 4) };
+}
+
+const inputOf = (raster: Raster): MediaInput => ({
+  name: 'received.jpg',
+  size: 1,
+  read: async () => new Uint8Array(0),
+  container: { format: 'jpeg', kind: 'picture', mime: 'image/jpeg', detail: 'test' },
+  pixels: async () => raster,
+});
+const way = makeWay(() => openModels(assets));
+const unfilter = (findings: Finding[]): Finding => findings.find((f) => f.operation === 'unfilter')!;
+const hash = (bytes: Uint8Array | Uint8ClampedArray): string => createHash('sha256').update(bytes).digest('hex');
+const psnr = (mse: number): number => (10 * Math.log(65025 / mse)) / Math.LN10;
+
+test('W8 model: the authors\' warped face is found, reversed, and the reversal is nearer the picture before the edit', { skip, timeout: 600_000 }, async (t) => {
+  const modified = picture('modified'), original = picture('original');
+  const models = await openModels(assets);
+  let reading;
+  try {
+    reading = await read(modified, models);
+  } finally {
+    await models.release();
+  }
+  assert.equal(reading.found, 1, 'one face in the picture');
+  const face = reading.faces[0]!;
+  t.diagnostic(`crop (${face.crop.left}, ${face.crop.top}) to (${face.crop.right}, ${face.crop.bottom}); classifier ${face.probability}; flow max ${face.flow?.max}, mean ${face.flow?.mean}`);
+  assert.ok(face.probability! >= WARPED_FROM, `the classifier calls the edited face warped: ${face.probability}`);
+  assert.ok(face.reversed && reading.raster);
+  const before = meanSquaredError(modified, original, face.crop), after = meanSquaredError(reading.raster!, original, face.crop);
+  t.diagnostic(`against the picture before the edit, inside the crop: edited ${psnr(before).toFixed(2)} dB (mean squared error ${before.toFixed(2)}), reversed ${psnr(after).toFixed(2)} dB (${after.toFixed(2)})`);
+  assert.ok(after < before, `the reversal is nearer the picture before the edit: ${after} against ${before}`);
+  // outside the crop no byte changed
+  const outside = { left: 0, top: 0, right: modified.width, bottom: face.crop.top };
+  assert.equal(meanSquaredError(reading.raster!, modified, outside), 0);
+});
+
+test('W8 model: the same file gives the same bytes, and the file says it is an estimate', { skip, timeout: 600_000 }, async (t) => {
+  const modified = picture('modified');
+  const first = unfilter(await way.probe(inputOf(modified)));
+  assert.equal(first.state, 'DETERMINISTIC_COMPLIANCE');
+  assert.equal(first.basis, 'reversal');
+  assert.deepEqual(first.method, METHOD);
+  assert.equal(reversalFault(first.output!, first.method!, first.edits!), undefined);
+  const second = unfilter(await way.probe(inputOf(modified)));
+  t.diagnostic(`output ${first.output!.bytes.length} bytes, SHA-256 ${hash(first.output!.bytes)}`);
+  t.diagnostic(`edit: ${first.edits![0]!.where}; ${first.edits![0]!.measure}`);
+  assert.equal(hash(second.output!.bytes), hash(first.output!.bytes));
+  assert.deepEqual(second.edits, first.edits);
+});
+
+test('W8 model: the picture before the edit is not "improved": no edit found, nothing returned', { skip, timeout: 600_000 }, async (t) => {
+  const found = unfilter(await way.probe(inputOf(picture('original'))));
+  t.diagnostic(found.evidence[0]!);
+  assert.equal(found.state, 'NO_DETERMINISTIC_OUTCOME');
+  assert.equal(found.output, undefined);
+  assert.equal(found.edits, undefined);
+});

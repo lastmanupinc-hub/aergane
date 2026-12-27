@@ -1,10 +1,14 @@
-// Every way that was considered for a file, and where each one stands (F-0009).
+// Every way that was considered for a file, and where each one stands (F-0009, under F-0010's meaning).
 //
 // This is a record beside the verdicts, never part of them: an entry has no state and no operation, the gate does
-// not read it, and F-0005's verdict rule is untouched. It exists so that a person can see the ways that gave
-// nothing and why: a way closed for every file (W3, W7: no module, the proof is in tests), a way closed for a
-// kind (W4 for video, in the W4 module's own words), a way with nothing to say about this file, a way that is
-// not in this build. Findings stay what the way modules produced; nothing here is turned into one.
+// not read it, and F-0010's verdict rule is untouched. It exists so that a person can see the ways that gave
+// nothing and why: a way closed for every file (W3: no module, the proof is in tests), a way closed for a kind
+// (W4 for video, in the W4 module's own words), a way with nothing to say about this file, a way that is not in
+// this build. Findings stay what the way modules produced; nothing here is turned into one.
+//
+// The ways for a photo somebody else sent, with no original in reach, are W7 to W10 (F-0010). None of them is
+// closed: W7 was, while only the original itself could be returned; its proofs stand (test/W7.*) and are why what
+// W7 and W8 return is called an estimate.
 //
 // Which ways were asked is read from the answer (GateResult.probed), never from a list kept here: registering a
 // way in ways/registry.ts moves it from "not in this build" to "answered" with no change in this file.
@@ -64,6 +68,8 @@ interface Entry {
   closedFor?(result: GateResult, context: Context): Closed | undefined;
   /** Why the module had nothing to say about this file. */
   silent?(result: GateResult, context: Context): string;
+  /** For a way without a module in this build: what the way would do, and what it takes. Said after the reason. */
+  absent?: string;
 }
 
 function w4Video(platforms: readonly ('android' | 'ios')[]): Closed {
@@ -78,6 +84,28 @@ function w4Video(platforms: readonly ('android' | 'ios')[]): Closed {
 const NAMINGS = Object.values(LAYOUTS)
   .map((layout) => `${layout.export}: ${layout.pattern}`)
   .join('; ');
+
+/** W7, W8: what they work from. */
+const FROM_THE_FILE_ALONE = 'This way works from the file alone: it needs no original and no record.';
+
+/** W7, W8: what they return. Many earlier pictures lead to the same file (proof by execution: test/W7.*.test.ts). */
+const AN_ESTIMATE =
+  'What it returns is an estimate, shown as "Reversed (estimate)": more than one earlier picture leads to the same file, ' +
+  'so a reversal is never called the original.';
+
+/** W7, W8, W10 measure the decoded picture. The gate hands pixels to a way for a picture only (F-0010). */
+function noPixels(result: GateResult): string {
+  if (result.container?.kind === 'video') {
+    return (
+      'This way measures the decoded picture, and this build decodes pictures only: ' +
+      'no frame of a video is handed to a way. The way was asked and returned no finding for this file.'
+    );
+  }
+  return ASKED_AND_SILENT;
+}
+
+const ASKED_AND_SILENT = 'The way was asked and returned no finding for this file.';
+const NO_MODULE = 'This build of fishifry has no module for this way, so it was not asked.';
 
 /** The ways of the partition, in way order. */
 const CATALOGUE: readonly Entry[] = [
@@ -141,19 +169,34 @@ const CATALOGUE: readonly Entry[] = [
   },
   {
     id: 'W7',
-    name: 'blind inversion',
-    title: 'blind inversion: estimate an unknown filter or AI step from the file alone and undo it',
-    closed: {
-      why:
-        'The file\'s samples are the only input. For every such file more than one earlier media fits, "no filter was applied" ' +
-        'among them, and nothing in the samples selects one. An estimate, a best fit or a reconstruction is not the earlier ' +
-        'media, and fishifry never returns one.',
-      requirement:
-        'The earlier media itself, or a record that states the exact transform and that it is one-to-one on the stored ' +
-        'samples with no lossy coding after it. Whoever took, edited or generated the file holds that, or the device, app ' +
-        'or library that kept the original.',
-      source: 'facts: tandem/W7; proof by execution: test/W7.*.test.ts',
-    },
+    name: 'blind reversal',
+    title: 'blind reversal: find an unknown edit in the file alone and reverse it by fixed mathematics, with no trained model',
+    silent: noPixels,
+    absent: `${FROM_THE_FILE_ALONE} ${AN_ESTIMATE}`,
+  },
+  {
+    id: 'W8',
+    name: 'learned reversal',
+    title: 'learned reversal: a trained model with fixed weights finds the edit and reverses it',
+    silent: noPixels,
+    absent: `${FROM_THE_FILE_ALONE} ${AN_ESTIMATE}`,
+  },
+  {
+    id: 'W9',
+    name: 'earlier copy elsewhere',
+    title: 'earlier copy elsewhere: the same photo, earlier and unedited, where it was first published',
+    absent:
+      'This way needs a search service that is asked with the photo, so the photo would leave the device. ' +
+      'No such service is connected in this build; its own terms decide whether it may be asked.',
+  },
+  {
+    id: 'W10',
+    name: 'generator\'s mark',
+    title: 'generator\'s mark: a signal the generating tool put in the pixels, read by a published detector',
+    silent: noPixels,
+    absent:
+      'This way reads a mark that a generating tool puts in the pixels, with the detector that tool\'s maker published. ' +
+      'A mark found proves the picture was generated; no mark found proves nothing.',
   },
 ];
 
@@ -167,7 +210,7 @@ export function catalogue(): { way: string; name: string; title: string }[] {
   return CATALOGUE.map((entry) => ({ way: entry.id, name: entry.name, title: entry.title }));
 }
 
-/** 'Way W2: embedded original' for a way of the catalogue, 'Way W9' for any other, 'fishifry' for the gate itself. */
+/** 'Way W2: embedded original' for a way of the catalogue, 'Way W11' for any other, 'fishifry' for the gate itself. */
 export function wayLabel(id: string): string {
   if (id === 'gate') return 'fishifry';
   const entry = CATALOGUE.find((candidate) => candidate.id === id);
@@ -205,7 +248,7 @@ export function consider(result: GateResult, context: Context = {}): Considered[
       return {
         ...base,
         standing: 'nothing-for-this-file',
-        why: entry.silent?.(result, context) ?? 'The way was asked and returned no finding for this file.',
+        why: entry.silent?.(result, context) ?? ASKED_AND_SILENT,
       };
     }
     if (entry.closed) return { ...base, standing: 'closed', ...entry.closed };
@@ -215,7 +258,7 @@ export function consider(result: GateResult, context: Context = {}): Considered[
     return {
       ...base,
       standing: 'not-in-this-build',
-      why: 'This build of fishifry has no module for this way, so it was not asked.',
+      why: entry.absent ? `${NO_MODULE} ${entry.absent}` : NO_MODULE,
     };
   });
 }

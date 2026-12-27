@@ -91,7 +91,9 @@ const WORDS = {
 const C = 'DETERMINISTIC_COMPLIANCE';
 const N = 'NO_DETERMINISTIC_OUTCOME';
 const I = 'INVALID_INPUT';
-const PARTITION = ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'];
+const PARTITION = ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9', 'W10'];
+/** The ways for a received photo with no original in reach (F-0010): never closed; each stands where the build puts it. */
+const RECEIVED = ['W7', 'W8', 'W9', 'W10'];
 
 /** Per fixed file: the verdicts, the way that returns a file (if any), and where the ways with modules stand. */
 const EXPECTED = {
@@ -255,8 +257,13 @@ function checkAnswer(name, answer, expected, w5) {
   for (const way of answer.ways) {
     check(`${name}: ${way.way} has a title and a reason`, way.title.length > 0 && way.why.length > 0 && way.line.startsWith(`Way ${way.way}: `));
     if (way.standing === 'closed') check(`${name}: closed ${way.way} says what would open it`, way.requirement.length > 20);
-    const fixed = expected.standing[way.way] ?? (way.way === 'W3' || way.way === 'W7' ? 'closed' : undefined);
+    const fixed = expected.standing[way.way] ?? (way.way === 'W3' ? 'closed' : undefined);
     if (fixed) same(`${name}: ${way.way} stands`, way.standing, fixed);
+    if (RECEIVED.includes(way.way)) {
+      const allowed = expected.unfilter === I ? ['not-asked'] : ['not-in-this-build', 'answered', 'nothing-for-this-file'];
+      check(`${name}: ${way.way} stands where the build puts it, never closed`, allowed.includes(way.standing), way.standing);
+      if (way.standing === 'not-in-this-build') check(`${name}: ${way.way} says what the way would do`, way.why.length > 'This build of fishifry has no module for this way, so it was not asked.'.length + 20, way.why);
+    }
     if (way.way === 'W5') {
       const allowed = expected.unfilter === I ? ['not-asked'] : ['not-in-this-build', 'answered', 'nothing-for-this-file'];
       check(`${name}: W5 stands where the build puts it`, allowed.includes(way.standing), way.standing);

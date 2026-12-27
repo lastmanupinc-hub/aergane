@@ -47,9 +47,9 @@ export function ask(picture: Raster, fit: number): Asked {
   for (let y = 0; y < small.height; y++) {
     for (let x = 0; x < small.width; x++) {
       const p = (y * small.width + x) * 4, o = y * INPUT + x;
-      data[o] = small.data[p + 2];
-      data[plane + o] = small.data[p + 1];
-      data[plane * 2 + o] = small.data[p];
+      data[o] = small.data[p + 2]!;
+      data[plane + o] = small.data[p + 1]!;
+      data[plane * 2 + o] = small.data[p]!;
     }
   }
   return { data, scaleX: picture.width / small.width, scaleY: picture.height / small.height };
@@ -65,13 +65,13 @@ export function decode(out: Record<string, Float32Array>, asked: Asked): Face[] 
       throw new Error(`the face detector's output for grid step ${stride} is not the shape its model file states`);
     }
     for (let i = 0; i < cols * rows; i++) {
-      const c = cls[i] < 0 ? 0 : cls[i] > 1 ? 1 : cls[i];
-      const o = obj[i] < 0 ? 0 : obj[i] > 1 ? 1 : obj[i];
+      const c = cls[i]! < 0 ? 0 : cls[i]! > 1 ? 1 : cls[i]!;
+      const o = obj[i]! < 0 ? 0 : obj[i]! > 1 ? 1 : obj[i]!;
       const score = Math.sqrt(c * o);
       if (!(score >= MIN_SCORE)) continue;
       const col = i % cols, row = Math.floor(i / cols);
-      const cx = (col + bbox[i * 4]) * stride, cy = (row + bbox[i * 4 + 1]) * stride;
-      const w = exp(bbox[i * 4 + 2]) * stride, h = exp(bbox[i * 4 + 3]) * stride;
+      const cx = (col + bbox[i * 4]!) * stride, cy = (row + bbox[i * 4 + 1]!) * stride;
+      const w = exp(bbox[i * 4 + 2]!) * stride, h = exp(bbox[i * 4 + 3]!) * stride;
       if (!(w > 0 && h > 0 && w < Infinity && h < Infinity && cx === cx && cy === cy)) continue;
       faces.push({
         x: (cx - w / 2) * asked.scaleX,

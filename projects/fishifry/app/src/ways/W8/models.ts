@@ -168,7 +168,7 @@ export async function openModels(assets: Assets, scope: unknown = globalThis): P
         open = { model, session: await ort.InferenceSession.create(bytes, { ...SESSION, executionProviders: [...SESSION.executionProviders] }) };
       }
       const session = open.session;
-      const result = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', data, dims) });
+      const result = await session.run({ [session.inputNames[0] ?? 'input']: new ort.Tensor('float32', data, dims) });
       const out: Record<string, Float32Array> = {};
       for (const [name, value] of Object.entries(result)) {
         if (!(value.data instanceof Float32Array)) throw new Error(`output ${name} of ${MODELS[model].file} is not 32-bit floats`);

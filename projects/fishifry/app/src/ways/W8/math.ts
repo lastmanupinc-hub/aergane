@@ -90,7 +90,7 @@ function taps(inSize: number, outSize: number): Taps {
       weights[i * span + (x - lo)] = w;
       sum += w;
     }
-    for (let x = lo; x < hi; x++) weights[i * span + (x - lo)] /= sum;
+    for (let x = lo; x < hi; x++) weights[i * span + (x - lo)]! /= sum;
     first[i] = lo;
     count[i] = hi - lo;
   }
@@ -111,14 +111,14 @@ export function resize(src: Raster, width: number, height: number): Raster {
     const row = y * src.width * 4;
     for (let x = 0; x < width; x++) {
       let r = 0, g = 0, b = 0, a = 0;
-      const lo = tx.first[x], n = tx.count[x], at = x * tx.span;
+      const lo = tx.first[x]!, n = tx.count[x]!, at = x * tx.span;
       for (let k = 0; k < n; k++) {
-        const w = tx.weights[at + k];
+        const w = tx.weights[at + k]!;
         const p = row + (lo + k) * 4;
-        r += w * src.data[p];
-        g += w * src.data[p + 1];
-        b += w * src.data[p + 2];
-        a += w * src.data[p + 3];
+        r += w * src.data[p]!;
+        g += w * src.data[p + 1]!;
+        b += w * src.data[p + 2]!;
+        a += w * src.data[p + 3]!;
       }
       const o = (y * width + x) * 4;
       mid[o] = r; mid[o + 1] = g; mid[o + 2] = b; mid[o + 3] = a;
@@ -126,16 +126,16 @@ export function resize(src: Raster, width: number, height: number): Raster {
   }
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
-    const lo = ty.first[y], n = ty.count[y], at = y * ty.span;
+    const lo = ty.first[y]!, n = ty.count[y]!, at = y * ty.span;
     for (let x = 0; x < width; x++) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let k = 0; k < n; k++) {
-        const w = ty.weights[at + k];
+        const w = ty.weights[at + k]!;
         const p = ((lo + k) * width + x) * 4;
-        r += w * mid[p];
-        g += w * mid[p + 1];
-        b += w * mid[p + 2];
-        a += w * mid[p + 3];
+        r += w * mid[p]!;
+        g += w * mid[p + 1]!;
+        b += w * mid[p + 2]!;
+        a += w * mid[p + 3]!;
       }
       const o = (y * width + x) * 4;
       data[o] = toByte(r); data[o + 1] = toByte(g); data[o + 2] = toByte(b); data[o + 3] = toByte(a);
@@ -153,9 +153,9 @@ export function tensor(src: Raster): Float32Array {
   const plane = src.width * src.height;
   const out = new Float32Array(plane * 3);
   for (let i = 0; i < plane; i++) {
-    out[i] = (src.data[i * 4] / 255 - MEAN[0]) / STD[0];
-    out[plane + i] = (src.data[i * 4 + 1] / 255 - MEAN[1]) / STD[1];
-    out[plane * 2 + i] = (src.data[i * 4 + 2] / 255 - MEAN[2]) / STD[2];
+    out[i] = (src.data[i * 4]! / 255 - MEAN[0]) / STD[0];
+    out[plane + i] = (src.data[i * 4 + 1]! / 255 - MEAN[1]) / STD[1];
+    out[plane * 2 + i] = (src.data[i * 4 + 2]! / 255 - MEAN[2]) / STD[2];
   }
   return out;
 }
@@ -185,7 +185,7 @@ export function flowStats(flow: Float32Array, width: number, height: number): Fl
   const plane = width * height;
   let max = 0, sum = 0, peak = 0, finite = flow.length === plane * 2;
   for (let i = 0; i < plane && finite; i++) {
-    const u = flow[i], v = flow[plane + i];
+    const u = flow[i]!, v = flow[plane + i]!;
     const m = Math.sqrt(u * u + v * v);
     if (!(m < Infinity)) finite = false;
     sum += m;
@@ -202,8 +202,8 @@ function bilinear(plane: Float32Array, offset: number, width: number, height: nu
   const x0 = Math.floor(cx), y0 = Math.floor(cy);
   const x1 = x0 + 1 < width ? x0 + 1 : x0, y1 = y0 + 1 < height ? y0 + 1 : y0;
   const fx = cx - x0, fy = cy - y0;
-  const top = plane[offset + y0 * width + x0] * (1 - fx) + plane[offset + y0 * width + x1] * fx;
-  const bottom = plane[offset + y1 * width + x0] * (1 - fx) + plane[offset + y1 * width + x1] * fx;
+  const top = plane[offset + y0 * width + x0]! * (1 - fx) + plane[offset + y0 * width + x1]! * fx;
+  const bottom = plane[offset + y1 * width + x0]! * (1 - fx) + plane[offset + y1 * width + x1]! * fx;
   return top * (1 - fy) + bottom * fy;
 }
 
@@ -247,12 +247,12 @@ export function reverseInBox(source: Raster, target: Raster, box: Box, flow: Flo
       for (let j = 0; j < 4; j++) {
         const row = clampInt(iy - 1 + j, 0, H - 1) * W;
         for (let i = 0; i < 4; i++) {
-          const w = wx[i] * wy[j];
+          const w = wx[i]! * wy[j]!;
           const p = (row + clampInt(ix - 1 + i, 0, W - 1)) * 4;
-          r += w * source.data[p];
-          g += w * source.data[p + 1];
-          b += w * source.data[p + 2];
-          a += w * source.data[p + 3];
+          r += w * source.data[p]!;
+          g += w * source.data[p + 1]!;
+          b += w * source.data[p + 2]!;
+          a += w * source.data[p + 3]!;
         }
       }
       const o = ((box.top + y) * W + box.left + x) * 4;
@@ -265,14 +265,14 @@ function clampNumber(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-/** Peak signal-to-noise ratio between the same box of two rasters, over R, G and B, in decibels (a measure for tests and evidence). */
+/** The mean squared difference between the same box of two rasters, over R, G and B (the measure the tests use). */
 export function meanSquaredError(a: Raster, b: Raster, box: Box): number {
   let sum = 0, n = 0;
   for (let y = box.top; y < box.bottom; y++) {
     for (let x = box.left; x < box.right; x++) {
       const p = (y * a.width + x) * 4;
       for (let c = 0; c < 3; c++) {
-        const d = a.data[p + c] - b.data[p + c];
+        const d = a.data[p + c]! - b.data[p + c]!;
         sum += d * d;
       }
       n += 3;

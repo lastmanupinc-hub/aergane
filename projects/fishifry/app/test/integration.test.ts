@@ -46,7 +46,7 @@ function checkAnswer(result: GateResult): void {
   }
   // Every way asked is in the considered record, and so is every way of the partition.
   const considered = consider(result).map((entry) => entry.way);
-  for (const id of [...result.probed, 'W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7']) assert.ok(considered.includes(id), `${id} is shown`);
+  for (const id of [...result.probed, 'W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9', 'W10']) assert.ok(considered.includes(id), `${id} is shown`);
 }
 
 function decidingOf(verdict: Verdict, way: string): Finding {
