@@ -24,8 +24,8 @@ seen = box / f"{door}.n"; n = int(seen.read_text()) if seen.exists() else 0; see
 item = json.loads((box / "script.json").read_text())[door][n]
 if "do" in item: exec(item["do"])
 use = {"input_tokens": len(packet) // 4, "output_tokens": 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
-print(json.dumps({"type": "assistant", "message": {"id": f"m{n}", "usage": use}}))
-print(json.dumps({"type": "result", "is_error": "error" in item, "result": item.get("error"), "structured_output": item.get("answer")}))
+print(json.dumps({"type": "assistant", "message": {"id": f"m{n}", "usage": {**use, "output_tokens": 1}}}))
+print(json.dumps({"type": "result", "is_error": "error" in item, "result": item.get("error"), "structured_output": item.get("answer"), "usage": use}))
 '''
 
 
@@ -139,6 +139,7 @@ class LoopTest(unittest.TestCase):
         log = subprocess.run(["git", "log", "--oneline"], cwd=self.home, capture_output=True, text=True).stdout
         self.assertEqual(len(log.splitlines()), 2)
         for row in rows:
+            self.assertEqual(row["out"], 100)  # the result's count, not the 1 of the call's first event
             self.assertTrue({"t", "door", "step", "check", "state", "first", "peak", "out", "cost", "pruned"} <= set(row))
 
 

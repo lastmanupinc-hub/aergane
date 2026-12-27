@@ -5,7 +5,7 @@
 // same file. So W7 answers only when it can name the edit, where it is and what was measured; it returns nothing
 // when it finds nothing; and the same file gives the same bytes.
 //
-// Built so far: kind 1, tone maps (tone.ts). The kinds of edit, which of them fixed mathematics can find and
+// Built so far: kind 1, tone maps (tone.ts); kind 9, an upscale by interpolation (upscale.ts). The kinds of edit, which of them fixed mathematics can find and
 // reverse, and the sources are in the W7 facts (tandem/W7/facts/F-0001).
 
 import { reversalOutput } from '../../core/reversal.ts';
@@ -13,6 +13,7 @@ import type { EditFound, Finding, MediaInput, Method, Operation, Raster, Way } f
 import { readGuard } from './guard.ts';
 import { rasterFault } from './raster.ts';
 import { findTone, reverseTone } from './tone.ts';
+import { findUpscale, reverseUpscale } from './upscale.ts';
 
 /** The method every reversal of W7 names. No weights: there is no model. */
 export const METHOD: Method = { name: 'W7 fixed mathematics', version: '1' };
@@ -22,7 +23,7 @@ export const MAX_ROUNDS = 4;
 
 /** What this build of W7 looks for, in the words of a finding. */
 export const LOOKED_FOR =
-  'tone maps applied to 8-bit samples: a stretch by a gain above 1 (brightness, exposure, contrast, levels, a channel gain such as warm or cool) and a gamma from a fixed list';
+  'tone maps applied to 8-bit samples: a stretch by a gain above 1 (brightness, exposure, contrast, levels, a channel gain such as warm or cool) and a gamma from a fixed list; and an upscale of the whole picture by interpolation (4, 3, 2 or 3/2 times; nearest, linear or cubic)';
 
 /** What no fixed mathematics finds or reverses, in the words of a finding (W7 facts F-0001). */
 export const NOT_IN_THE_SAMPLES =
@@ -95,7 +96,7 @@ async function unfilter(input: MediaInput): Promise<Finding> {
   if (!guard.exact) {
     return unsettled(
       'unfilter',
-      `W7 did not look for a tone edit in this file: ${guard.why}. What is left in such a file is not proof that nothing was done.`,
+      `W7 did not look for a tone edit or an upscale in this file: ${guard.why}. What is left in such a file is not proof that nothing was done.`,
       [`how the file stores its samples: ${guard.why}`, size, `what W7 looks for where the stored samples are exact: ${LOOKED_FOR}`, NOT_IN_THE_SAMPLES],
       guard.lossy
         ? 'The same photo stored without loss after its edits: a PNG, or the photo sent "as a file" or "as a document" instead of as a compressed picture. The sender holds that. Or the picture as it was before any filter; whoever took it holds that.'
@@ -107,13 +108,23 @@ async function unfilter(input: MediaInput): Promise<Finding> {
   const stopped: string[] = [];
   let current = raster;
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
+    // The edit applied last is found first: a tone map over an upscale shows as a tone map, an upscale over a
+    // tone map as an upscale (its interpolated samples fill the levels the map left empty).
     const tone = findTone(current);
-    if (tone.state !== 'found') {
-      stopped.push(tone.state === 'none' ? `tone: looked, not found: ${tone.why}` : `tone: not looked for: ${tone.why}`);
-      break;
+    if (tone.state === 'found') {
+      edits.push(...tone.edits);
+      current = reverseTone(current, tone.channels);
+      continue;
     }
-    edits.push(...tone.edits);
-    current = reverseTone(current, tone.channels);
+    const upscale = findUpscale(current);
+    if (upscale.state === 'found') {
+      edits.push(...upscale.edits);
+      current = reverseUpscale(upscale.found);
+      continue;
+    }
+    stopped.push(tone.state === 'none' ? `tone: looked, not found: ${tone.why}` : `tone: not looked for: ${tone.why}`);
+    stopped.push(upscale.state === 'none' ? `upscale: looked, not found: ${upscale.why}` : `upscale: not looked for: ${upscale.why}`);
+    break;
   }
 
   if (edits.length === 0) {
@@ -136,6 +147,7 @@ async function unfilter(input: MediaInput): Promise<Finding> {
     evidence: [
       `how the file stores its samples: ${guard.why}`,
       size,
+      ...(current.width !== raster.width ? [`picture returned: ${current.width} x ${current.height} pixels, the size before the upscale`] : []),
       ...edits.map((edit, at) => `found and reversed${edits.length > 1 ? ` (${at + 1}, the last applied first)` : ''}: ${edit.kind}; ${edit.where}`),
       `method: ${METHOD.name} ${METHOD.version}; fixed arithmetic, no trained model, no random draw, no clock: the same file gives the same bytes`,
       'an estimate: other earlier pictures lead to the same file (proof by execution: test/W7.identifiability.test.ts)',

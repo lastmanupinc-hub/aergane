@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B /home/sprite/agent/runtime/turns.py",
+            "command": "python3 -B \"$CLAUDE_PROJECT_DIR\"/runtime/turns.py",
             "timeout": 20
           }
         ]
@@ -43,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B /home/sprite/agent/runtime/turns.py",
+            "command": "python3 -B \"$CLAUDE_PROJECT_DIR\"/runtime/turns.py",
             "timeout": 20
           }
         ]

@@ -15,7 +15,7 @@
 // again (that would be the same interpolation, which adds nothing).
 
 import type { EditFound, Raster } from '../../core/types.ts';
-import { CHANNELS, opaque } from './raster.ts';
+import { opaque } from './raster.ts';
 import { TIE } from './tone.ts';
 
 // ---------- the listed family ----------
@@ -52,7 +52,7 @@ export const TOLERANCE = 1;
  */
 export const MIN_EQUAL = { equal: 98, of: 100 } as const;
 /** A sample of the smaller picture counts as detail when it differs from the mean of its two neighbours, along a row or a column, by at least this many levels: an interpolation by another rule would then miss it by more than the tolerance. */
-export const DETAIL = 8;
+export const DETAIL = 4;
 /** At least 1 in 16 samples of the smaller picture are detail, and at least 256. A smooth picture (a sky, a gradient, a picture out of focus) is the upscale of its own smaller copy to within rounding, with no edit behind it; W7 does not look at one. */
 export const MIN_DETAIL = { share: 16, count: 256 } as const;
 /** A candidate is first tried on a window of this many smaller pixels a side at the centre, and compared this many smaller pixels inside the window (the cut edge disturbs the solution near it). */
@@ -257,11 +257,11 @@ interface Candidate {
   kernel: Kernel;
 }
 
-/** How far a value before rounding lies outside the band of values that round to `level` (0 inside; signed). Levels 0 and 255 also hold what was clipped. */
+/** How far a value before rounding lies outside the band of values that round to `level` (0 inside, and within TIE of its ends; signed). Levels 0 and 255 also hold what was clipped. */
 function outside(level: number, value: number): number {
   const d = level - value;
-  if (d > 0.5) return level === 255 ? 0 : d - 0.5;
-  if (d < -0.5) return level === 0 ? 0 : d + 0.5;
+  if (d > 0.5 + TIE) return level === 255 ? 0 : d - 0.5;
+  if (d < -0.5 - TIE) return level === 0 ? 0 : d + 0.5;
   return 0;
 }
 
@@ -491,7 +491,7 @@ function editOf(found: UpscaleFound, raster: Raster): EditFound {
   const off = fit.samples - fit.equal;
   return {
     kind: `upscale: made larger ${factor.label} times by ${kernel} interpolation`,
-    where: `the whole picture, every colour channel (${CHANNELS.join(', ')})`,
+    where: 'the whole picture, every colour channel',
     measure:
       `The received picture of ${raster.width} x ${raster.height} pixels is the ${kernel} upscale of a picture of ${smaller.width} x ${smaller.height}: ` +
       `of its ${fit.samples} colour samples, ${fit.equal} equal that upscale to the level and ${off === 0 ? 'none is' : `${off} are`} one level off (none further). ` +

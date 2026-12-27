@@ -97,12 +97,12 @@ class Loop:
         env = dict(os.environ, BASH_MAX_OUTPUT_LENGTH="8000", MAX_MCP_OUTPUT_TOKENS="6000")
         cmd = ["claude", "-p", "--model", self.args.model, "--output-format", "stream-json", "--verbose",
                "--json-schema", json.dumps(ANSWER), "--max-turns", str(self.args.turns),
-               "--disallowedTools", "Agent,Task,Workflow", "--dangerously-skip-permissions"]
+               "--settings", str(HOME / "runtime/settings.json"), "--dangerously-skip-permissions"]
         run = subprocess.Popen(cmd, cwd=HOME, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         threading.Thread(target=feed, args=(run.stdin, packet.encode()), daemon=True).start()
         # With LOOP_FILM set, every event is kept there with the second it arrived. The folder lies outside the home.
         film = open(Path(os.environ["LOOP_FILM"], f"{self.door or 'primary'}-{time.time():.0f}.jsonl"), "w", encoding="utf-8") if os.environ.get("LOOP_FILM") else None
-        answer, error, calls = None, "", {}
+        answer, error, calls, whole = None, "", {}, None
         for raw in run.stdout:
             line = raw.decode("utf-8", "replace")
             if film:
@@ -117,6 +117,7 @@ class Loop:
                 calls[message.get("id")] = message["usage"]
             if event.get("type") == "result":
                 answer = event.get("structured_output")
+                whole = event.get("usage")
                 if event.get("is_error") or answer is None:
                     error = str(event.get("result") or event.get("subtype") or "no answer")[:400]
         run.wait()
@@ -126,11 +127,13 @@ class Loop:
             error = f"claude ended with exit code {run.returncode} and no result"
         price = PRICES.get(self.args.model, (8, 40, .2))
         size = lambda u: (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0)
-        cost = sum(((u.get("input_tokens") or 0) * price[0] + (u.get("cache_creation_input_tokens") or 0) * price[0] * 1.25
-                    + (u.get("cache_read_input_tokens") or 0) * price[2] + (u.get("output_tokens") or 0) * price[1]) / 1e6 for u in calls.values())
+        # An event of a call carries the counts from its start; only the result carries the whole step, output included.
+        total = whole or {key: sum(u.get(key) or 0 for u in calls.values()) for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")}
+        cost = ((total.get("input_tokens") or 0) * price[0] + (total.get("cache_creation_input_tokens") or 0) * price[0] * 1.25
+                + (total.get("cache_read_input_tokens") or 0) * price[2] + (total.get("output_tokens") or 0) * price[1]) / 1e6
         first = next(iter(calls.values()), {})
         return answer, {"calls": len(calls), "first": size(first), "peak": max(map(size, calls.values()), default=0),
-                        "read": sum(map(size, calls.values())), "out": sum(u.get("output_tokens") or 0 for u in calls.values()),
+                        "read": size(total), "out": total.get("output_tokens") or 0,
                         "cost": round(cost, 4)}, error
 
     def record(self, row):

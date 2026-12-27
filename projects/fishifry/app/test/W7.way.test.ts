@@ -134,7 +134,7 @@ test('a format that stores with loss: W7 does not look for a tone edit, and says
   const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 1, 0xff, 0xd9]);
   const { unfilter } = await probe(picture('received.jpg', jpeg, edited));
   refused(unfilter);
-  assert.match(unfilter.condition, /did not look for a tone edit in this file: JPEG stores its pixels with loss/);
+  assert.match(unfilter.condition, /did not look for a tone edit or an upscale in this file: JPEG stores its pixels with loss/);
   assert.match(unfilter.requirement ?? '', /stored without loss after its edits/);
 
   const lossy = await probe(picture('received.webp', webp(chunk('VP8 ', [0, 0, 0, 0])), edited));
