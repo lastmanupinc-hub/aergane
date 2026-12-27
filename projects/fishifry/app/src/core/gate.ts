@@ -216,6 +216,8 @@ export async function gate(input: MediaInput, ways: readonly Way[] = registeredW
   }
   const container = detection.container;
   const probing: MediaInput = { ...input, read: input.read.bind(input), container };
+  // Pixels are a picture's. A video reaches the ways without them until a frame source exists (F-0010).
+  if (container.kind !== 'picture') delete probing.pixels;
 
   const findings: Finding[] = [];
   const probed: string[] = [];

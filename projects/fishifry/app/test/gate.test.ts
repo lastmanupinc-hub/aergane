@@ -171,6 +171,25 @@ test('a way is handed the container and can read the bytes', async () => {
   assert.deepEqual(seen, { format: 'jpeg', first: 0xd8, tail: 2, past: 0 });
 });
 
+test('pixels the platform set reach the ways for a picture; a video reaches them without', async () => {
+  const MP4 = Uint8Array.from([0, 0, 0, 0x10, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0]);
+  const raster = { width: 1, height: 1, data: new Uint8ClampedArray(4) };
+  const pixels = async () => raster;
+  const seen: Record<string, unknown> = {};
+  const looking = way('W7', async (input) => {
+    seen[input.name] = input.pixels;
+    return [];
+  });
+  const picture = { ...fromBytes('picture.jpg', JPEG), pixels };
+  const video = { ...fromBytes('clip.mp4', MP4), pixels };
+  assert.equal((await gate(picture, [looking])).container?.kind, 'picture');
+  assert.equal((await gate(video, [looking])).container?.kind, 'video');
+  assert.equal(seen['picture.jpg'], pixels);
+  assert.equal(Object.hasOwn(seen, 'clip.mp4'), true);
+  assert.equal(seen['clip.mp4'], undefined);
+  assert.equal(video.pixels, pixels, 'the input itself is left as it was given');
+});
+
 test('the same file gives the same result twice', async () => {
   const ways = [way('W2', [finding('W2', 'unfilter', 'NO_DETERMINISTIC_OUTCOME')])];
   const first = await gate(fromBytes('picture.jpg', JPEG), ways);

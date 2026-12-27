@@ -9,6 +9,7 @@ import { fromBlob } from '../core/input.ts';
 import { outputName } from '../core/name.ts';
 import type { Finding, GateResult, MediaInput, Operation, PlatformBridge, State, Verdict } from '../core/types.ts';
 import { deviceFrom } from '../platform/bridge.ts';
+import { webView, withPixels } from '../platform/pixels.ts';
 import { messageOf } from '../platform/write.ts';
 import { METHOD as W1_METHOD, pickFromLibrary, withNetwork } from '../ways/W1/index.ts';
 import { captureStill } from '../ways/W4/index.ts';
@@ -197,6 +198,8 @@ function start(): void {
   const device = deviceFrom(Capacitor);
   const bridge = device?.bridge;
   const base: Context = device ? { platform: device.platform } : {};
+  /** What decodes a picture for the ways that measure pixels. Every input sent to the gate carries it. */
+  const view = webView();
 
   /** Bumped by every new choice; a run that sees another number stops. */
   let generation = 0;
@@ -235,7 +238,7 @@ function start(): void {
   async function answerOne(file: File): Promise<void> {
     const mine = begin('Reading the file on this device.');
     try {
-      const input = fromBlob(file.name, file);
+      const input = withPixels(fromBlob(file.name, file), view);
       if (bridge) input.platform = bridge;
       const result = await gate(input);
       if (mine !== generation) return;
@@ -255,7 +258,8 @@ function start(): void {
       return;
     }
     const context: Context = { ...base, withExportSet: true };
-    const items = itemsOfSet(files, bridge);
+    // A fresh input, and so a fresh decoding, each time a file is answered: no raster outlives its answer.
+    const items = itemsOfSet(files, bridge).map((item): SetItem => ({ ...item, input: () => withPixels(item.input(), view) }));
 
     const head = el('section', 'set');
     head.appendChild(el('h2', 'name', `${items.length} ${items.length === 1 ? 'file' : 'files'} chosen together`));
@@ -340,7 +344,7 @@ function start(): void {
   // The photo library (iOS): the pick carries the library's identifier, so W1 can ask for the stored original.
   async function showLibraryAnswer(mine: number, input: MediaInput, picks: PlatformBridge, network: boolean): Promise<void> {
     const through = network ? withNetwork(picks) : picks;
-    const result = await gate(throughBridge(input, through));
+    const result = await gate(withPixels(throughBridge(input, through), view));
     if (mine !== generation) return;
     const section = fileSection(result, base, through, true);
     results.replaceChildren(section);
@@ -425,7 +429,7 @@ function start(): void {
       held.push(shot.release);
       if (mine !== generation) return;
       status.textContent = 'Developing the sensor data on this device.';
-      const result = await gate(shot.input);
+      const result = await gate(withPixels(shot.input, view));
       if (mine !== generation) return;
       const section = fileSection(result, base, bridge, true);
       results.replaceChildren(section);

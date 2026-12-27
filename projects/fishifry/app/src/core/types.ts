@@ -47,12 +47,24 @@ export interface Method {
   weights?: string;
 }
 
-/** Decoded pixels: RGBA, 8 bits a sample, rows top to bottom. */
+/**
+ * Decoded pixels: RGBA, 8 bits a sample, not premultiplied, rows top to bottom. The picture as the person sees it:
+ * upright (the file's orientation tag applied) and in sRGB (the file's colour profile applied).
+ */
 export interface Raster {
   width: number;
   height: number;
   data: Uint8ClampedArray;
 }
+
+/**
+ * Why `MediaInput.pixels()` gave no raster. It rejects with an Error that carries one of these as `code`:
+ * UNREADABLE (the file's bytes could not be read), UNDECODABLE (this device's engine cannot decode the file as a
+ * picture), TOO_LARGE (more bytes or more pixels than this build decodes; the message names the limit),
+ * NO_READBACK (the engine does not hand decoded pixels back as they are). A way catches it and says so in its
+ * finding (NO_DETERMINISTIC_OUTCOME); it is a property of the file or the device, not a defect of the way.
+ */
+export type PixelsRefusal = 'UNREADABLE' | 'UNDECODABLE' | 'TOO_LARGE' | 'NO_READBACK';
 
 export interface Finding {
   /** 'W1' ... for a way; 'gate' for a finding the gate itself writes. */
@@ -133,7 +145,12 @@ export interface MediaInput {
   /** The device library's reference for this item (asset id, content URI) when it was picked from the library. */
   ref?: string;
   platform?: PlatformBridge;
-  /** The decoded picture, set by the platform where a decoder exists (F-0010). Absent in Node and, so far, for a video. */
+  /**
+   * The decoded picture, set by the platform where a decoder exists (F-0010; src/platform/pixels.ts). Absent in
+   * Node, and the gate takes it off a video until a frame source exists. Decoded once for an input: every call
+   * gives the same raster, shared by the ways, so a way reads it and never writes into it. A file that cannot be
+   * decoded rejects with a `PixelsRefusal` code.
+   */
   pixels?: () => Promise<Raster>;
 }
 
