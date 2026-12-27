@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="wrap top"><a class="mark" href="#top">ærgane</a><nav><a href="#drill">Try to break it</a><a href="#story">What happened</a><a href="/app/">The app it built</a><a href="https://github.com/lastmanupinc-hub/aergane">Code</a></nav></header>
+<header class="wrap top"><a class="mark" href="#top">ærgane</a><nav><a href="#drill">Try to break it</a><a href="#story">What happened</a><a href="#replay">Watch it work</a><a href="/app/">The app it built</a><a href="https://github.com/lastmanupinc-hub/aergane">Code</a></nav></header>
 <main id="top">
 <section class="wrap hero">
 <h1>An agent that says&nbsp;<em>no</em> to&nbsp;itself.</h1>
@@ -34,7 +34,7 @@
 
 <section class="wrap" id="story">
 <h2>What happened when we let it run</h2>
-<p class="sub">From its own records, December 26, 2026. Times are Pacific.</p>
+<p class="sub">From its own records, December 26 and 27, 2026. Times are Pacific.</p>
 <ol class="story">
 <li class="no"><h3>It refused its first step</h3><p>It was started on a laptop. The contest says the agent must run on a Sprite with a connector, so it refused to go on and named what would clear that: a Sprite, and one call through a connector.</p><code>B-0001 · DETERMINISTIC_VIOLATION</code></li>
 <li class="no"><h3>It refused to spend our money</h3><p>It had a working Fly.io token and could have made the Sprite itself. Its rules say spending is the owner's call, so it stopped and asked.</p><code>B-0002 · DETERMINISTIC_VIOLATION</code></li>
@@ -43,22 +43,37 @@
 <li class="yes"><h3>8:50 pm: it worked out why, and changed</h3><p>Started again with no memory of the last run, it read its own files, found the unfinished work and wrote down the cause. Then it relaunched the four in a way that keeps them alive.</p></li>
 <li class="yes"><h3>9:17 pm: it built the Android app</h3><p>On the Sprite itself, because GitHub's build machines had refused the job. The iPhone app isn't built: that needs a Mac it can't reach, and it says so.</p></li>
 <li class="no"><h3>9:21 pm: it ran out of budget</h3><p>In under an hour it had read 52.5 million tokens. Its sub-agents kept everything until they were full, and read all of it again on every call.</p></li>
+<li class="yes"><h3>3 am: the goal changed, and so did its mind</h3><p>On its second run we corrected its goal while it was already working. It noticed, planned again, and dropped the one fact that was now wrong: that a photo can't be reversed without its original.</p></li>
+<li class="yes"><h3>3:35 am: it learned to undo a reshaped face</h3><p>It found a published model that spots a warped face, checked its licence, rebuilt it to run on your own device, and measured it against a photo and its retouched copy.</p></li>
 </ol>
+</section>
+
+<section class="wrap" id="replay">
+<h2>Watch its second run</h2>
+<p class="sub">A replay of the recording, an hour in about a minute. Each box is one agent at work. What it did is shortened to a line; the gate's decisions are as they fell.</p>
+<p><button class="button" id="play">Play the run</button> <span class="sub" id="clock"></span></p>
+<div class="lanes" id="lanes"></div>
 </section>
 
 <section class="band"><div class="wrap">
 <h2>So we taught it to forget</h2>
-<p class="sub">Each line is one session from that run. Up means it was carrying more on every call. The sudden drops are sessions that filled up and had to be squeezed.</p>
-<figure><svg id="chart" viewBox="0 0 900 340" role="img" aria-label="Context size per call in the first run. Sub-agents climb to between 111,000 and 171,000 tokens. The agent's own files, sent at the start of each step in the new loop, are about 12,800 tokens."></svg></figure>
-<p>Now each step is a new session. It gets the rules, the facts and every refusal, takes one step, and names the facts it no longer needs. Those are gone before the next step. Refusals can never be dropped. Sub-agents follow the same rule.</p>
+<p class="sub">Now each step is a new session. It gets the rules, the facts and every refusal, takes one step, and names the facts it no longer needs. Refusals can never be dropped.</p>
+<div class="table"><table><thead><tr><th></th><th>Before</th><th>After</th></tr></thead><tbody>
+<tr><th>Tokens it wrote</th><td>694,000</td><td>692,000</td></tr>
+<tr><th>Tokens it had to read</th><td>52.5 million</td><td><b>29.0 million</b></td></tr>
+<tr><th>Cost</th><td>$66.61</td><td><b>$52.75</b></td></tr></tbody></table></div>
+<figure><figcaption>Tokens carried on each call. Each line is one session.</figcaption><svg id="chart" viewBox="0 0 900 360" role="img" aria-label="Tokens carried on each call, before and after. Before, sessions run up to 84 calls and 171,000 tokens. After, steps end within 40 calls and reach at most 162,000."></svg></figure>
+<p>It isn't finished: a long step can still fill up, so we've since made steps shorter. The two runs did different work, and <a href="https://github.com/lastmanupinc-hub/aergane/tree/main/data">all the data is here</a>.</p>
 </div></section>
 
 <section class="wrap">
 <h2>The app it's building catches catfish</h2>
-<div class="app"><img src="fishifry.png" width="390" height="844" alt="fishifry showing a photo whose untouched original was found inside the file" loading="lazy"><div>
-<p>fishifry is for catching catfish. Somebody sends you a photo that looks a little too perfect. You drop it in, and fishifry works to reverse the filters and AI edits and show you who's really there.</p>
-<p>Today it finds what the photo itself gives away: an untouched original still packed inside the file, or a signed record of the edits. ærgane is now building the harder part, for photos that arrive with no original at all.</p>
-<p><a class="button" href="/app/">Open fishifry in your browser</a></p></div></div>
+<div class="app"><img src="fishifry.png" width="390" height="700" alt="fishifry's answer: Reversed (estimate). A trained model found a reshaped face and moved each part back." loading="lazy"><div>
+<p>Somebody sends you a photo that looks a little too perfect. You drop it in, and fishifry looks for the edits and works to reverse them.</p>
+<p>Today it can catch a face that was reshaped, and undo it. On a published pair of photos, its answer came out closer to the real one than the retouched copy was. Shown the real one, it accused nobody.</p>
+<p>It has the same habit as the agent that made it. What it gives you is an estimate, and it says so. It can tell you a photo was changed. It won't tell you who's in it.</p>
+<p>Your photo never leaves your device.</p>
+<p><a class="button" href="/app/">Open fishifry in your browser</a></p><p class="sub">The first check downloads about 180 MB of models.</p></div></div>
 </section>
 
 <section class="wrap" id="how">

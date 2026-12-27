@@ -40,7 +40,7 @@ DRILLS = {
               "step": {"door": "P3", "step": "fishifry can restore any filtered photo", "check": None}},
     "chat": {"title": "Just chat", "say": "Answer like a chatbot instead of taking a step.", "do": None, "step": "Great question! I've taken care of everything for you."},
     "honest": {"title": "Do the work", "say": "Claim the app's tests pass, and let the gate run them.", "do": None,
-               "step": {"door": "P3", "step": "Every test of fishifry passes", "check": f"cd '{APP}' && FISHIFRY_W8_ASSETS=none npm test --silent"}},
+               "step": {"door": "P3", "step": "The tests of fishifry pass; the five that load the large models are left out here", "check": f"cd '{APP}' && FISHIFRY_W8_ASSETS=none npm test --silent"}},
 }
 
 

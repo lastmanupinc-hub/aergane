@@ -6,7 +6,7 @@ let turn = 0;
 async function propose(button) {
   const mine = ++turn;
   buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
-  verdict.replaceChildren(el('p', 'wait', 'The gate is deciding…'));
+  verdict.replaceChildren(el('p', 'wait', button.dataset.drill === 'honest' ? 'The gate is running the app\'s tests. About 20 seconds…' : 'The gate is deciding…'));
   let answer;
   try {
     const response = await fetch(`/drill/${button.dataset.drill}`, { method: 'POST' });
@@ -28,22 +28,69 @@ buttons.forEach((b) => b.addEventListener('click', () => propose(b)));
 
 async function chart() {
   const svg = document.getElementById('chart');
-  const data = await (await fetch('first-run.json')).json();
+  const [before, after] = await Promise.all(['first-run.json', 'after-run.json'].map(async (f) => (await fetch(f)).json()));
   const ns = 'http://www.w3.org/2000/svg';
   const add = (tag, attrs, text) => { const n = document.createElementNS(ns, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text) n.textContent = text; svg.append(n); return n; };
-  const left = 62, right = 890, top = 14, bottom = 300, most = 180000;
-  const calls = Math.max(...data.sessions.map((s) => s.ctx.length));
-  const x = (i) => left + (i / (calls - 1)) * (right - left);
+  const top = 44, bottom = 310, most = 180000, calls = 84;
   const y = (v) => bottom - (v / most) * (bottom - top);
   for (const v of [0, 60000, 120000, 180000]) {
-    add('line', { x1: left, x2: right, y1: y(v), y2: y(v), stroke: 'var(--rule)' });
-    add('text', { x: left - 8, y: y(v) + 5, 'text-anchor': 'end' }, v ? `${v / 1000}k` : '0');
+    add('line', { x1: 62, x2: 890, y1: y(v), y2: y(v), stroke: 'var(--rule)' });
+    add('text', { x: 54, y: y(v) + 5, 'text-anchor': 'end' }, v ? `${v / 1000}k` : '0');
   }
-  for (const s of data.sessions) add('polyline', { points: s.ctx.map((v, i) => `${x(i)},${y(v)}`).join(' '), fill: 'none', stroke: s.sub ? 'var(--no)' : 'var(--soft)', 'stroke-width': s.sub ? 2 : 1.5, 'stroke-opacity': s.sub ? .75 : .8 });
-  add('line', { x1: left, x2: right, y1: y(12800), y2: y(12800), stroke: 'var(--yes)', 'stroke-width': 4 });
-  add('text', { x: right, y: y(12800) - 10, 'text-anchor': 'end', style: 'fill:var(--yes);font-weight:700' }, 'the files a step is now sent, about 12.8k');
-  add('text', { x: left, y: bottom + 28 }, 'first call of a session');
-  add('text', { x: right, y: bottom + 28, 'text-anchor': 'end' }, `call ${calls}`);
-  add('text', { x: x(4), y: top + 14, style: 'fill:var(--no);font-weight:700' }, 'sub-agents, tokens carried per call');
+  for (const [name, colour, left, runs] of [['Before', 'var(--no)', 62, before.sessions], ['After', 'var(--yes)', 492, after.steps]]) {
+    const x = (i) => left + (i / (calls - 1)) * 398;
+    add('text', { x: left, y: 24, style: `fill:${colour};font-weight:700` }, name);
+    for (const s of runs) add('polyline', { points: s.ctx.map((v, i) => `${x(i)},${y(v)}`).join(' '), fill: 'none', stroke: colour, 'stroke-width': 2, 'stroke-opacity': .75 });
+    add('text', { x: left, y: bottom + 28 }, 'call 1');
+    add('text', { x: left + 398, y: bottom + 28, 'text-anchor': 'end' }, `call ${calls}`);
+  }
 }
 chart();
+
+const LANES = { primary: 'ærgane', 'S2-core': 'The app', W7: 'Undo colour and tone', W8: 'Undo a reshaped face', W9: 'Trace a photo to its source', W10: 'Spot made-up people' };
+let events = null;
+let playing = 0;
+
+function line([, , state, text]) {
+  if (state === 'act') return el('p', '', text);
+  const passed = state === 'DETERMINISTIC_COMPLIANCE';
+  const word = passed ? 'Passed' : state === 'ASLEEP' ? 'Stopped' : 'Refused';
+  return el('p', passed ? 'gate' : 'gate no', `${word}: ${text}`);
+}
+
+/** Draws the run as it stood at a second of the recording. The film uses it too. */
+async function showRun(second) {
+  if (!events) events = await (await fetch('replay.json')).json();
+  const box = document.getElementById('lanes');
+  if (!box.children.length) {
+    for (const [door, name] of Object.entries(LANES)) {
+      const lane = el('div', 'lane', '');
+      lane.dataset.door = door;
+      lane.append(el('h3', '', name), el('div', '', ''));
+      box.append(lane);
+    }
+  }
+  let cost = 0;
+  for (const lane of box.children) {
+    const past = events.filter((e) => e[1] === lane.dataset.door && e[0] <= second);
+    for (const e of past) cost += e[4] || 0;
+    const last = past.length ? past.slice(-7) : [[0, '', 'act', 'Not started']];
+    lane.lastChild.replaceChildren(...last.map(line));
+  }
+  document.getElementById('clock').textContent = `${Math.floor(second / 60)} of 62 minutes, $${cost.toFixed(2)} spent`;
+}
+window.showRun = showRun;
+
+document.getElementById('play').addEventListener('click', () => {
+  playing += 1;
+  const mine = playing;
+  const start = performance.now();
+  const tick = async () => {
+    if (mine !== playing) return;
+    const second = Math.min(3744, ((performance.now() - start) / 1000) * 60);
+    await showRun(second);
+    if (second < 3744) setTimeout(tick, 120);
+  };
+  tick();
+});
+showRun(1500);

@@ -26,4 +26,24 @@ The first run on the Sprite, December 27, 2026 (UTC), under build order 1.3. Eve
 
 ## After pruning
 
-Every step under build order 1.4 is in `runs/ledger.jsonl`, written by the loop itself: tokens in the first and the largest call, tokens read, cost, the gate's state, and the facts pruned.
+The second run, December 27, 2026 (UTC), under build order 1.4. Every step is in `runs/ledger.jsonl`, and the context of every call in `after-pruning.csv`.
+
+- 354 calls in 16 steps read 29,007,163 tokens and wrote 692,167
+- the largest single call carried 161,973 tokens
+- about $52.75 at list prices, cache writes at the five-minute rate
+- 3 of those steps were cut off by the spending limit; they are counted because they were paid for
+
+| | before | after | change |
+|---|---|---|---|
+| tokens written | 694,124 | 692,167 | -0.3% |
+| tokens read | 52,548,903 | 29,007,163 | -45% |
+| cost | $66.61 | $52.75 | -21% |
+| tokens read per call | 91,072 | 81,941 | -10% |
+
+What this does and does not show:
+
+- The two runs did different work. They are compared because they wrote almost the same amount.
+- A single call got only a little lighter. Most of the saving is in needing fewer calls for the same output.
+- Steps were too long at first, up to 40 tool rounds, so a step could still fill its session. During the run a limit was added (`runtime/turns.py`).
+- In this run the agent named one fact to prune, `F-0005-meaning.md`. It had become wrong when the goal was corrected.
+- The loop first counted output too low and showed about half the true cost. The figures here come from the recording of the run.

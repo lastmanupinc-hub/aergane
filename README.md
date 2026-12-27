@@ -16,7 +16,7 @@ A refusal is a first-class outcome. The agent records it word for word with the 
 ## See it
 
 - **Demo: https://fishifry-b2a32.sprites.app** Try to make it cheat: each button runs the agent's real gate on its Sprite. No sign-in.
-- The same in 104 seconds: [demo/aergane-demo.mp4](demo/aergane-demo.mp4)
+- The same in 109 seconds: [demo/aergane-demo.mp4](demo/aergane-demo.mp4)
 - The app it is building, in the browser: https://fishifry-b2a32.sprites.app/app/
 
 ## The trajectory it is working on
@@ -31,7 +31,7 @@ On a Fly.io Sprite named `fishifry`. Its Claude calls go through one Sprites con
 
 ## Why it prunes
 
-Its first run read 52.5 million tokens in under an hour, 96% of them in sub agents that carried up to 171,000 tokens into every call. Now each step is one question to a clean session. It is sent the rules, the facts and every refusal; it answers with the step it took and the facts to drop. A refusal can never be dropped. Sub agents run the same loop. Every step's tokens and cost go into a ledger.
+Its first run read 52.5 million tokens and cost about $67. With pruning, the second wrote as much, read 29.0 million and cost about $53. Each step is one question to a clean session: it is sent the rules, the facts and every refusal, and answers with the step it took and the facts to drop. A refusal can never be dropped. Sub agents run the same loop. Every call of both runs, and what the comparison does not show, is in [data/](data/README.md).
 
 Tests: `python3 runtime/tests/test_loop.py`, `python3 demo/tests/test_drill.py`, and `npm test` in `projects/fishifry/app`.
 
