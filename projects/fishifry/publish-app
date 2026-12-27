@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publishes the app, and only the app, to the public repository (remote `public`):
-# .github/, .gitignore and projects/fishifry/app/ as they are in the home's HEAD.
+# .github/, .gitattributes, .gitignore and projects/fishifry/app/ as they are in the home's HEAD.
 # The home itself (core/, memory/, facts) stays in the private repository until the owner sends the entry.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -8,7 +8,7 @@ src=$(git rev-parse HEAD)
 tmp=$(mktemp -u)
 trap 'rm -f "$tmp"' EXIT
 GIT_INDEX_FILE="$tmp" git read-tree --empty
-git ls-tree -r -z "$src" -- .github .gitignore projects/fishifry/app | GIT_INDEX_FILE="$tmp" git update-index -z --index-info
+git ls-tree -r -z "$src" -- .github .gitattributes .gitignore projects/fishifry/app | GIT_INDEX_FILE="$tmp" git update-index -z --index-info
 tree=$(GIT_INDEX_FILE="$tmp" git write-tree)
 parent=$(git rev-parse -q --verify refs/heads/app || true)
 if [ -n "$parent" ] && [ "$(git rev-parse "$parent^{tree}")" = "$tree" ]; then
@@ -21,4 +21,4 @@ Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>"
   git update-ref refs/heads/app "$c"
   echo "app: $(git rev-parse --short "$c")"
 fi
-git push public app:main
+# the push itself is done by whoever holds the credential: git push public app:main
