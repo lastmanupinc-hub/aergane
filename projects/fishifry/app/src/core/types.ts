@@ -1,4 +1,4 @@
-// The contract of the portable core (F-0005). One module per way; the gate turns their findings into a verdict.
+// The contract of the portable core (F-0010, which replaces F-0005). One module per way; the gate turns their findings into a verdict.
 
 export type State =
   | 'DETERMINISTIC_COMPLIANCE'
@@ -26,6 +26,34 @@ export interface DeviceOutput {
   note: string;
 }
 
+/**
+ * How a DETERMINISTIC_COMPLIANCE was reached (F-0010). 'original': the earlier media itself, from a named source.
+ * 'record': the file's own record proves no such edit. 'reversal': an earlier picture computed from the file alone
+ * by a named, repeatable method; an estimate, never called the original.
+ */
+export type Basis = 'original' | 'record' | 'reversal';
+
+/** One edit a way found: what it is, where in the picture, and what was measured. */
+export interface EditFound {
+  kind: string;
+  where: string;
+  measure: string;
+}
+
+/** The method behind a reversal. `weights` is the SHA-256 of the model file, when there is one. */
+export interface Method {
+  name: string;
+  version: string;
+  weights?: string;
+}
+
+/** Decoded pixels: RGBA, 8 bits a sample, rows top to bottom. */
+export interface Raster {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}
+
 export interface Finding {
   /** 'W1' ... for a way; 'gate' for a finding the gate itself writes. */
   way: string;
@@ -41,6 +69,12 @@ export interface Finding {
   output?: Output;
   /** Only with DETERMINISTIC_COMPLIANCE, and never beside `output`: the same original, held by the device. */
   deviceOutput?: DeviceOutput;
+  /** With DETERMINISTIC_COMPLIANCE. Absent reads as 'original' when there is an output, 'record' when there is none. */
+  basis?: Basis;
+  /** Edits found, with any state. One or more are required with basis 'reversal'. */
+  edits?: EditFound[];
+  /** Required with basis 'reversal'. */
+  method?: Method;
 }
 
 export interface Way {
@@ -95,6 +129,8 @@ export interface MediaInput {
   /** The device library's reference for this item (asset id, content URI) when it was picked from the library. */
   ref?: string;
   platform?: PlatformBridge;
+  /** The decoded picture, set by the platform where a decoder exists (F-0010). Absent in Node and, so far, for a video. */
+  pixels?: () => Promise<Raster>;
 }
 
 export interface Verdict {

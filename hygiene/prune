@@ -1,2 +1,3 @@
 # Prune record
 - 2026-12-26 pass 1: sub agent logs for S1 and V1 dissolved into F-0004 and F-0007; account figures, local paths and run counts dropped (not needed to repeat the build).
+- 2026-12-27T11:03:13Z primary step 1: dropped F-0005-meaning.md

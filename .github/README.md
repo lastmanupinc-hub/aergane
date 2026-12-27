@@ -1,6 +1,6 @@
 # fishifry
 
-An app for Android and iOS that unfilters and un-AI's pictures and videos.
+An app for Android and iOS that unfilters and un-AI's pictures and videos, to catch catfish who send fake or filtered photos.
 
 For each file and each operation it answers with exactly one of four states:
 
@@ -9,7 +9,7 @@ For each file and each operation it answers with exactly one of four states:
 - **NO_DETERMINISTIC_OUTCOME**: nothing in reach proves what the earlier media was. The answer names what would settle it and who holds it.
 - **INVALID_INPUT**: not a readable picture or video.
 
-It never returns a guess, a generated reconstruction, a relabelled file or a score. Everything runs on the device; no media leaves it.
+A photo reversed without its original is shown as an estimate, and says so. Everything runs on the device; no media leaves it.
 
 - Source: `projects/fishifry/app/` (one TypeScript core, Capacitor shells for Android and iOS).
 - Builds: `.github/workflows/android.yml`, `.github/workflows/ios.yml`.

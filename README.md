@@ -1,6 +1,6 @@
 # ærgane
 
-An agent that runs on a Fly.io Sprite and builds software from a one-line trajectory. Entry for Fly.io Hack-mas (December 26, 2026 to January 1, 2027).
+An agent that runs on a Fly.io Sprite and builds software from one trajectory. Entry for Fly.io Hack-mas (December 26, 2026 to January 1, 2027).
 
 ## What it is
 
