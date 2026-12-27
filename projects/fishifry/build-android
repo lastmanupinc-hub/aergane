@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# Builds the Android packages of fishifry from the sources in this folder, on a Linux x86_64 host.
+#
+#   projects/fishifry/build-android
+#
+# What it does, in order: checks the toolchain (installing any missing part into ~/toolchains from the vendor's
+# address, against the vendor's published checksum), builds the web core, copies it into the Android shell,
+# builds the debug and the unsigned release package, copies both to ~/artifacts, describes them and checks that
+# they hold what this run built. Every version is fixed below. Nothing is signed with any key but the Android
+# toolchain's own debug key, which the build generates under ~/.android and which never enters this folder.
+#
+# Installing SDK packages with Google's tools records acceptance of Google's "Android Software Development Kit
+# License Agreement" in <sdk>/licenses/android-sdk-license (facts/tandem/P1/facts.md says what that means).
+#
+# Places (override by environment): FISHIFRY_TOOLCHAINS (~/toolchains), FISHIFRY_ARTIFACTS (~/artifacts).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP="$HERE/app"
+TOOLCHAINS="${FISHIFRY_TOOLCHAINS:-$HOME/toolchains}"
+ARTIFACTS="${FISHIFRY_ARTIFACTS:-$HOME/artifacts}"
+
+# ---- fixed versions --------------------------------------------------------------------------------------
+NODE_MAJOR_MIN=24                       # Capacitor 9: "you will need NodeJS 24 or higher installed"
+JDK_VERSION='21.0.13.1+2-LTS'           # Eclipse Temurin; Capacitor 9's Android shell compiles with Java 21
+JDK_URL='https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+JDK_SHA256='bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e'   # Adoptium publishes it at $JDK_URL.sha256.txt
+CLT_REVISION='24.0'                     # Android SDK Command-line Tools, build 17093898
+CLT_URL='https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip'
+CLT_SHA1='004febf4fc1c08a429c3a8bb9811ce5b48c69652'                              # Google publishes it in dl.google.com/android/repository/repository2-3.xml
+CLT_SHA256='c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3'    # measured on the file whose SHA-1 matched
+SDK_PLATFORM='platforms/android-37.0'   # compileSdk 37 (app/android/variables.gradle)
+SDK_PLATFORM_REVISION='2'
+SDK_BUILD_TOOLS='build-tools/36.0.0'    # the build-tools Android Gradle Plugin 9.4.1 asks for
+SDK_BUILD_TOOLS_REVISION='36.0.0'
+# Gradle 9.8.2 is fixed, with Gradle's published SHA-256, in app/android/gradle/wrapper/gradle-wrapper.properties.
+# The npm packages are fixed by app/package-lock.json.
+
+EXPECT_PACKAGE='com.fishifry.app'
+EXPECT_LABEL='fishifry'
+EXPECT_MIN_SDK='26'
+EXPECT_TARGET_SDK='37'
+W4_CLASS='Lcom/fishifry/app/ways/w4/W4CapturePlugin;'
+
+# ---- places ----------------------------------------------------------------------------------------------
+export JAVA_HOME="$TOOLCHAINS/jdk-21"
+export ANDROID_HOME="$TOOLCHAINS/android-sdk"          # the Android Gradle Plugin finds the SDK here; no local.properties is written
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export GRADLE_USER_HOME="$TOOLCHAINS/gradle-home"
+export PATH="$JAVA_HOME/bin:$PATH"
+DOWNLOADS="$TOOLCHAINS/downloads"
+BUILD_TOOLS_DIR="$ANDROID_HOME/${SDK_BUILD_TOOLS}"
+SNAPSHOT="$ARTIFACTS/web-of-this-build"
+DEX="$ARTIFACTS/dex-of-this-build"
+
+mkdir -p "$TOOLCHAINS" "$DOWNLOADS" "$ARTIFACTS/logs"
+LOG="$ARTIFACTS/logs/build-android-$(date -u +%Y%m%dT%H%M%SZ).log"
+exec > >(tee "$LOG") 2>&1
+STARTED=$(date +%s)
+
+step() { printf '\n==== [%s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+fail() { printf '\nBUILD-ANDROID FAILED: %s\n' "$*" >&2; exit 1; }
+sha256() { sha256sum "$1" | cut -d' ' -f1; }
+sha1() { sha1sum "$1" | cut -d' ' -f1; }
+
+# ---- 1. toolchain ----------------------------------------------------------------------------------------
+step "toolchain"
+[ "$(uname -s)-$(uname -m)" = 'Linux-x86_64' ] || fail "this script installs Linux x86_64 tools; the host is $(uname -s)-$(uname -m)"
+for tool in node npm npx curl unzip tar git sha256sum sha1sum; do
+  command -v "$tool" >/dev/null || fail "missing on the host: $tool"
+done
+NODE_VERSION="$(node -p 'process.versions.node')"
+[ "${NODE_VERSION%%.*}" -ge "$NODE_MAJOR_MIN" ] || fail "Node $NODE_VERSION is below $NODE_MAJOR_MIN, which the Capacitor 9 CLI refuses"
+echo "node $NODE_VERSION, npm $(npm --version)"
+
+if ! grep -qsF "JAVA_RUNTIME_VERSION=\"$JDK_VERSION\"" "$JAVA_HOME/release"; then
+  echo "installing Eclipse Temurin $JDK_VERSION from $JDK_URL"
+  mkdir -p "$DOWNLOADS/jdk"
+  curl -fsSL -o "$DOWNLOADS/jdk/jdk21.tar.gz" "$JDK_URL"
+  curl -fsSL -o "$DOWNLOADS/jdk/jdk21.sha256.txt" "$JDK_URL.sha256.txt"
+  [ "$(cut -d' ' -f1 "$DOWNLOADS/jdk/jdk21.sha256.txt")" = "$JDK_SHA256" ] || fail "Adoptium's published checksum is not the one fixed in this script"
+  [ "$(sha256 "$DOWNLOADS/jdk/jdk21.tar.gz")" = "$JDK_SHA256" ] || fail "the JDK archive does not match Adoptium's published SHA-256"
+  rm -rf "$JAVA_HOME" "$JAVA_HOME.unpack"
+  mkdir -p "$JAVA_HOME.unpack"
+  tar -xzf "$DOWNLOADS/jdk/jdk21.tar.gz" -C "$JAVA_HOME.unpack" --strip-components=1
+  mv "$JAVA_HOME.unpack" "$JAVA_HOME"
+  grep -qsF "JAVA_RUNTIME_VERSION=\"$JDK_VERSION\"" "$JAVA_HOME/release" || fail "the unpacked JDK is not $JDK_VERSION"
+fi
+echo "JDK: $(grep -E '^(IMPLEMENTOR|JAVA_RUNTIME_VERSION)=' "$JAVA_HOME/release" | tr '\n' ' ')"
+
+CLT="$ANDROID_HOME/cmdline-tools/latest"
+if ! grep -qsx "Pkg.Revision=$CLT_REVISION" "$CLT/source.properties"; then
+  echo "installing Android SDK Command-line Tools $CLT_REVISION from $CLT_URL"
+  mkdir -p "$DOWNLOADS/cmdline-tools"
+  curl -fsSL -o "$DOWNLOADS/cmdline-tools/cmdline-tools.zip" "$CLT_URL"
+  [ "$(sha1 "$DOWNLOADS/cmdline-tools/cmdline-tools.zip")" = "$CLT_SHA1" ] || fail "the command-line tools archive does not match Google's published SHA-1"
+  [ "$(sha256 "$DOWNLOADS/cmdline-tools/cmdline-tools.zip")" = "$CLT_SHA256" ] || fail "the command-line tools archive does not match the SHA-256 recorded for it"
+  rm -rf "$DOWNLOADS/cmdline-tools/unpacked" "$CLT"
+  mkdir -p "$DOWNLOADS/cmdline-tools/unpacked" "$ANDROID_HOME/cmdline-tools"
+  unzip -q "$DOWNLOADS/cmdline-tools/cmdline-tools.zip" -d "$DOWNLOADS/cmdline-tools/unpacked"
+  mv "$DOWNLOADS/cmdline-tools/unpacked/cmdline-tools" "$CLT"
+  grep -qsx "Pkg.Revision=$CLT_REVISION" "$CLT/source.properties" || fail "the unpacked command-line tools are not revision $CLT_REVISION"
+fi
+echo "command-line tools: $(grep -E '^Pkg.Revision=' "$CLT/source.properties")"
+
+revision_of() { sed -n 's/^Pkg\.Revision=//p' "$ANDROID_HOME/$1/source.properties" 2>/dev/null | tr -d '\r'; }
+sdk_package() { # <sdk path> <revision>
+  if [ "$(revision_of "$1")" != "$2" ]; then
+    echo "installing $1 (revision $2) with sdkmanager; this records acceptance of Google's Android SDK licence in $ANDROID_HOME/licenses"
+    # Run from an empty folder, with no terminal input: these tools install without a prompt.
+    mkdir -p "$DOWNLOADS/sdkmanager-cwd"
+    (cd "$DOWNLOADS/sdkmanager-cwd" && "$CLT/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "$1" </dev/null | tr '\r' '\n' | grep -v '^[[:space:]]*$' | tail -n 4)
+    [ "$(revision_of "$1")" = "$2" ] || fail "$1 is at revision '$(revision_of "$1")', not the fixed $2"
+  fi
+  echo "$1: revision $(revision_of "$1")"
+}
+sdk_package "$SDK_PLATFORM" "$SDK_PLATFORM_REVISION"
+sdk_package "$SDK_BUILD_TOOLS" "$SDK_BUILD_TOOLS_REVISION"
+[ -s "$ANDROID_HOME/licenses/android-sdk-license" ] || fail "no licence record in $ANDROID_HOME/licenses: the Android Gradle Plugin would refuse the SDK"
+AAPT2="$BUILD_TOOLS_DIR/aapt2"
+APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+[ -x "$AAPT2" ] && [ -x "$APKSIGNER" ] || fail "aapt2 or apksigner missing in $BUILD_TOOLS_DIR"
+
+# ---- 2. web core -----------------------------------------------------------------------------------------
+cd "$APP"
+TREE_BEFORE="$(git -C "$HERE" status --porcelain -- "$APP/android" "$APP/native" || true)"
+if [ ! -d node_modules/@capacitor/cli ]; then
+  step "npm ci"
+  npm ci
+fi
+
+# Another process may rebuild dist/ while this runs. The run keeps its own copy of what it built and checks
+# that the shell received exactly that; if not, it builds and copies once more.
+web_core() {
+  npm run build || return 1
+  rm -rf "$SNAPSHOT" && mkdir -p "$SNAPSHOT" && cp -R dist/. "$SNAPSHOT/" || return 1
+  npx cap sync android || return 1
+  diff -r "$SNAPSHOT" dist >/dev/null || { echo "dist/ changed during the copy"; return 1; }
+  local f
+  while IFS= read -r -d '' f; do
+    cmp -s "$f" "android/app/src/main/assets/public/${f#"$SNAPSHOT"/}" || { echo "the shell did not receive ${f#"$SNAPSHOT"/} as built"; return 1; }
+  done < <(find "$SNAPSHOT" -type f -print0)
+}
+step "npm run build; npx cap sync android"
+web_core || { step "once more: npm run build; npx cap sync android"; web_core || fail "the web core could not be built and copied into the shell unchanged"; }
+echo "web core of this run (kept in $SNAPSHOT):"
+(cd "$SNAPSHOT" && find . -type f | sort | while IFS= read -r f; do printf '  %s  %8d bytes  %s\n' "$(sha256 "$f")" "$(stat -c %s "$f")" "${f#./}"; done)
+
+# ---- 3. packages -----------------------------------------------------------------------------------------
+step "./gradlew --no-daemon assembleDebug assembleRelease"
+(cd android && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease)
+
+DEBUG_BUILT="android/app/build/outputs/apk/debug/app-debug.apk"
+RELEASE_BUILT="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+[ -f "$DEBUG_BUILT" ] || fail "no $DEBUG_BUILT"
+[ -f "$RELEASE_BUILT" ] || fail "no $RELEASE_BUILT"
+DEBUG_APK="$ARTIFACTS/fishifry-debug.apk"
+RELEASE_APK="$ARTIFACTS/fishifry-release-unsigned.apk"
+cp "$DEBUG_BUILT" "$DEBUG_APK"
+cp "$RELEASE_BUILT" "$RELEASE_APK"
+
+# ---- 4. what the packages say about themselves, and what is in them ----------------------------------------
+describe() { # <apk>
+  local apk="$1" badging
+  printf 'file:     %s\nsize:     %s bytes\nsha256:   %s\n' "$apk" "$(stat -c %s "$apk")" "$(sha256 "$apk")"
+  badging="$("$AAPT2" dump badging "$apk")"
+  grep -E "^(package:|application-label:|sdkVersion:|minSdkVersion:|targetSdkVersion:|uses-permission:|uses-feature|uses-implied-feature|launchable-activity:)" <<<"$badging" | sed 's/^/  /'
+  grep -qF "package: name='$EXPECT_PACKAGE'" <<<"$badging" || fail "$apk: applicationId is not $EXPECT_PACKAGE"
+  grep -qxF "application-label:'$EXPECT_LABEL'" <<<"$badging" || fail "$apk: label is not $EXPECT_LABEL"
+  grep -qxE "(sdkVersion|minSdkVersion):'$EXPECT_MIN_SDK'" <<<"$badging" || fail "$apk: minimum SDK is not $EXPECT_MIN_SDK"
+  grep -qxF "targetSdkVersion:'$EXPECT_TARGET_SDK'" <<<"$badging" || fail "$apk: target SDK is not $EXPECT_TARGET_SDK"
+}
+contents() { # <apk>
+  local apk="$1" f rel m
+  while IFS= read -r -d '' f; do
+    rel="${f#"$SNAPSHOT"/}"
+    if [ "$(unzip -p "$apk" "assets/public/$rel" | sha256sum | cut -d' ' -f1)" = "$(sha256 "$f")" ]; then
+      echo "  assets/public/$rel is byte-identical to this run's dist/$rel ($(sha256 "$f"))"
+    else
+      fail "$apk: assets/public/$rel differs from this run's dist/$rel"
+    fi
+  done < <(find "$SNAPSHOT" -type f -print0 | sort -z)
+  rm -rf "$DEX" && mkdir -p "$DEX"
+  unzip -q "$apk" 'classes*.dex' -d "$DEX"
+  grep -a -q -F "$W4_CLASS" "$DEX"/classes*.dex || fail "$apk: the W4 capture plugin class $W4_CLASS is not in the dex"
+  echo "  the dex ($(cd "$DEX" && ls classes*.dex | tr '\n' ' ')) names $W4_CLASS (way W4's capture plugin)"
+  for m in capabilities captureStill read discard; do
+    grep -a -q -F "$m" "$DEX"/classes*.dex || fail "$apk: the dex does not name the plugin method $m"
+  done
+  rm -rf "$DEX"
+  echo "  the dex names the plugin methods capabilities, captureStill, read, discard"
+}
+
+step "debug package"
+describe "$DEBUG_APK"
+contents "$DEBUG_APK"
+# The signer's name and the schemes only: no certificate digest is printed.
+SIGNED="$("$APKSIGNER" verify --verbose --print-certs "$DEBUG_APK")" || fail "apksigner does not verify the debug package"
+grep -E '^(Verifies|Verified using|Number of signers|Signer #1 certificate DN)' <<<"$SIGNED" | sed 's/^/  apksigner: /'
+
+step "release package (unsigned: a release signing key is the owner's)"
+describe "$RELEASE_APK"
+contents "$RELEASE_APK"
+if UNSIGNED="$("$APKSIGNER" verify --verbose "$RELEASE_APK" 2>&1)"; then
+  fail "the release package verifies as signed; it must stay unsigned"
+fi
+grep -E 'DOES NOT VERIFY|ERROR' <<<"$UNSIGNED" | sed -n '1,3s/^/  apksigner: /p'
+
+# ---- 5. the tree -----------------------------------------------------------------------------------------
+step "git tree under app/android and app/native"
+TREE_AFTER="$(git -C "$HERE" status --porcelain -- "$APP/android" "$APP/native" || true)"
+if [ "$TREE_BEFORE" = "$TREE_AFTER" ]; then
+  echo "unchanged by this run. Entries that were there before it:"
+  echo "${TREE_AFTER:-  (none)}"
+else
+  echo "CHANGED by this run (npx cap sync rewrites android/capacitor.settings.gradle and android/app/capacitor.build.gradle when the plugin list changes):"
+  diff <(echo "$TREE_BEFORE") <(echo "$TREE_AFTER") || true
+fi
+
+step "done in $(( $(date +%s) - STARTED )) seconds"
+echo "debug:   $DEBUG_APK"
+echo "release: $RELEASE_APK"
+echo "log:     $LOG"

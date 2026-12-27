@@ -1,6 +1,7 @@
 // The claim signature: COSE_Sign1 (RFC 9052) with a detached payload, as C2PA 12.3 profiles it.
 
 import * as asn1 from './asn1.ts';
+import { equal } from './bytes.ts';
 import { Tagged, bin, decode, encode, get, isMap, list } from './cbor.ts';
 import type { Cbor } from './cbor.ts';
 import { ecdsaSize, parseCertificate, verifyWithKey } from './x509.ts';
@@ -62,10 +63,9 @@ function ocspStatus(response: Uint8Array): ('good' | 'revoked' | 'unknown' | 'un
 
 export function parseSignature(bytes: Uint8Array): Signature {
   let v = decode(bytes);
-  if (v instanceof Tagged) {
-    if (v.tag !== 18) throw new Error(`the claim signature carries CBOR tag ${v.tag}, not 18 (COSE_Sign1)`);
-    v = v.value;
-  }
+  // C2PA 12.3.3: "All digital signatures in C2PA structures shall be a COSE_Sign1_Tagged structure".
+  if (!(v instanceof Tagged) || v.tag !== 18) throw new Error('the claim signature is not a COSE_Sign1_Tagged structure (CBOR tag 18)');
+  v = v.value;
   if (!Array.isArray(v) || v.length !== 4) throw new Error('the claim signature is not a COSE_Sign1 structure');
   const protectedBytes = bin(v[0]);
   const unprotectedHeader = v[1];
@@ -76,11 +76,24 @@ export function parseSignature(bytes: Uint8Array): Signature {
   if (!isMap(protectedHeader)) throw new Error('the COSE protected header is not a map');
   const alg = get(protectedHeader, 1);
   if (typeof alg !== 'number') throw new Error('the COSE protected header has no algorithm');
-  // The credential appears exactly once: protected (label 33, or the deprecated text label), else unprotected.
-  const places = [get(protectedHeader, 33), get(protectedHeader, 'x5chain'), get(unprotectedHeader, 33), get(unprotectedHeader, 'x5chain')]
-    .filter((x) => x !== undefined);
-  if (places.length !== 1) throw new Error(places.length === 0 ? 'the signature carries no certificate' : 'the signature carries its certificate more than once');
-  const chain = certificates(places[0]).map((der) => parseCertificate(der));
+  // C2PA 13.2: exactly one credential in the union of both buckets; the same label in both buckets is rejected;
+  // the same chain under label 33 and under the text label x5chain is one credential, and label 33 is the one used.
+  const p33 = get(protectedHeader, 33);
+  const u33 = get(unprotectedHeader, 33);
+  const pText = get(protectedHeader, 'x5chain');
+  const uText = get(unprotectedHeader, 'x5chain');
+  if ((p33 !== undefined && u33 !== undefined) || (pText !== undefined && uText !== undefined)) {
+    throw new Error('the signature carries its certificate in both the protected and the unprotected header');
+  }
+  const by33 = p33 ?? u33;
+  const byText = pText ?? uText;
+  if (by33 === undefined && byText === undefined) throw new Error('the signature carries no certificate');
+  if (by33 !== undefined && byText !== undefined) {
+    const a = certificates(by33);
+    const b = certificates(byText);
+    if (a.length !== b.length || a.some((der, i) => !equal(der, b[i]!))) throw new Error('the signature carries two different certificate chains');
+  }
+  const chain = certificates(by33 ?? byText).map((der) => parseCertificate(der));
   if (chain.length === 0) throw new Error('the signature carries no certificate');
   const known = ALGS[alg];
   const rVals = get(unprotectedHeader, 'rVals');
@@ -105,7 +118,10 @@ export function toBeSigned(protectedBytes: Uint8Array, payload: Uint8Array): Uin
 /** Verifies the signature over the claim bytes with the signer's key. */
 export async function verifySignature(sig: Signature, claimBytes: Uint8Array): Promise<{ ok: boolean; detail: string }> {
   const signer = sig.chain[0]!;
-  if (!sig.use) return { ok: false, detail: `${sig.algName} is not an algorithm W5 can verify with WebCrypto` };
+  if (!sig.use) {
+    const mlDsa = sig.alg === -48 || sig.alg === -49 || sig.alg === -50;
+    return { ok: false, detail: `${mlDsa ? `ML-DSA (COSE algorithm ${sig.alg})` : sig.algName} is not an algorithm W5 can verify: WebCrypto on the three targets does not offer it` };
+  }
   if (sig.use.kind === 'ecdsa') {
     const size = ecdsaSize(signer);
     if (!size || size !== ECDSA_SIZE[sig.alg]) return { ok: false, detail: `${sig.algName} does not match the curve of the signer's key` };

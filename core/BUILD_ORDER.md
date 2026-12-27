@@ -2,9 +2,9 @@
 
 Autonomous Sprite Agent (Fly.io Hackathon)
 
-Version: 1.3
+Version: 1.4
 
-Status: Canonical for this system
+Status: Draft, for the owner's approval
 
 Trajectory assumption (fixed): A deterministic path exists by design. If multiple explicit ways exist, the process exposes every one of them. Termination occurs only when every named refusal has been driven to completion or exhaustion. Every refusal exposes the next requirement that the agent must develop to progress toward the trajectory. If there is no rule, the answer is yes. A refusal is a first class outcome. It triggers the next closest step on trajectory, until the goal is achieved without violating the boundary.
 
@@ -48,7 +48,9 @@ Each sub agent runs the same model at the same effort as the agent.
 
 Input: current rules + facts, each refusal will tell the agent what ruling body has the requirements to proceed lawful responsibility resides with the governing documents of any agency.
 
-The model's output is one proposed step. The gate is the Diamond Grid. It answers each step with exactly one of four states:
+Rules and facts are sent whole. A door is sent as its state + evidence. A boundary is sent as the refusal, verbatim. The script of a past step, or of a refused step, is sent as its file name only. The script stays whole in that file, and the agent opens the file when it needs it.
+
+The model's output is one proposed step, in its own words, and the names of the facts to prune. Both come in the same answer. No second question is asked to prune. The gate is the Diamond Grid. It answers each step with exactly one of four states:
 
 - DETERMINISTIC_COMPLIANCE: a deterministic outcome and the agent continues.
 - a refusal that names the precise condition making refusal mandatory. There are three kinds:
@@ -67,7 +69,7 @@ The model does not construct paths, optimize, infer, or propose methods that cre
 - On terminal state: finalize the record, prune, and sleep self. No external signal required.
 - When new input arrives, when instructed, or on a schedule wake up and start again with the updated library contents available when you get to each refusal point, check the library for the key to passing each gate.
 - If it has a question, it asks its Claude for the answer. If it needs a system, it launches a sub agent with the trajectory that it needs completed to move on, then sleeps until the sub agent is finished.
-- Prune its own work, on its own, before every re-read. Keep only what is required to repeat the build in hindsight. All mistakes can be pruned, and narrative/model fluff.
+- Prune its own work, on its own, before every re-read. Keep only what is required to repeat the build in hindsight. All mistakes can be pruned, and narrative/model fluff. A fact named for pruning is dropped before the next re-read. A boundary or a door is never pruned.
 - On a repository that has already been built over time, build out each layer before moving through its gate. No merge protocol.
 
 ## 5. Execution cycle (zero deviation)
@@ -77,7 +79,7 @@ The model does not construct paths, optimize, infer, or propose methods that cre
    - Secondary doors (all others that build the requirements to pass the primary doors (gates);
    - If an operation does not advance the primary objective log once as excluded by goal and close permanently for this trajectory).
 2. Load rules + facts + open primary-door states. Walk the gates in order with the keys in the library, up to the last gate that stopped the progress. Then look for the next sequential step in the library and try it against that gate.
-3. Query the model.
+3. Query the model once for each step.
 4. If the gate returns a deterministic outcome that advances the objective → apply it, store the key, update counter and facts, return to 1.
 5. If the gate returns a refusal that names a clearable condition → log the refusal verbatim, research the reason for the refusal with the agency that is refusing, write the resulting facts, and launch a sub agent with the trajectory that, when complete, will satisfy the requirement. Sleep until it finishes. Its result is checked against the library's finding until the rule is completely satisfied. Then the key is stored in the library, the sub agent dissolves, and the agent starts again: return to 1.
 6. If multiple primary doors are open and no recorded evidence selects one:
@@ -86,6 +88,7 @@ The model does not construct paths, optimize, infer, or propose methods that cre
    - Tandems write only to namespaced logs.
    - On completion of all tandems, the primary agent integrates the maps, evidence, and outcomes into the library; retains all successful paths evidenced (the goal requires full exposure); dissolves the tandem agents and their temporary state.
    - Continue on the integrated result.
+   - if the tandem or agent needs a program that doesn't exist, is a paid only service, or the existing options are not capable of perform all necessary functions to the extent needed to maintain its trajectory the correct action is develop it using the same rules as the primary agent
    - (Serial alternation remains available only if tandem launch is itself refused by resource constraints.)
 7. If no named refusal on any primary door can be developed to advance the objective → the output is NO_DETERMINISTIC_OUTCOME for this layer. This is the sleep condition
    - There is no set timeline. If the requirement needs a response from a human or another outside party, and every other possibility has been exhausted, sleep until that source supplies it.

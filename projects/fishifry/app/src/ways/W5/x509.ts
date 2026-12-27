@@ -51,8 +51,12 @@ export interface Certificate {
   keyCurve: string;
   hasUniqueIds: boolean;
   ca: boolean;
+  /** pathLenConstraint of basicConstraints, when present. */
+  pathLen: number | undefined;
   keyUsage: Uint8Array | undefined;
   extKeyUsage: string[] | undefined;
+  /** Critical extensions other than basicConstraints, keyUsage and extKeyUsage: W5 does not process them. */
+  unprocessedCritical: string[];
 }
 
 function readName(name: Node): string {
@@ -100,8 +104,10 @@ export function parseCertificate(der: Uint8Array): Certificate {
     keyCurve: asn1.oid(spki.children[0]?.children[1]),
     hasUniqueIds: false,
     ca: false,
+    pathLen: undefined,
     keyUsage: undefined,
     extKeyUsage: undefined,
+    unprocessedCritical: [],
   };
   for (const extra of f.slice(6)) {
     if (extra.cls !== 2) continue;
@@ -111,8 +117,18 @@ export function parseCertificate(der: Uint8Array): Certificate {
       const id = asn1.oid(ext.children[0]);
       const value = ext.children[ext.children.length - 1];
       if (!value || value.tag !== 4) continue;
+      const flag = ext.children.length === 3 ? ext.children[1] : undefined;
+      const critical = !!flag && flag.cls === 0 && flag.tag === 1 && flag.body[0] !== 0;
+      if (id !== OID.basicConstraints && id !== OID.keyUsage && id !== OID.extKeyUsage) {
+        if (critical) out.unprocessedCritical.push(id);
+        continue;
+      }
       const inner = asn1.parse(value.body);
-      if (id === OID.basicConstraints) out.ca = inner.children[0]?.tag === 1 && inner.children[0].body[0] !== 0;
+      if (id === OID.basicConstraints) {
+        out.ca = inner.children[0]?.tag === 1 && inner.children[0].body[0] !== 0;
+        const length = inner.children.find((c) => c.cls === 0 && c.tag === 2);
+        if (length) out.pathLen = asn1.smallInt(length) ?? 0;
+      }
       if (id === OID.keyUsage) out.keyUsage = asn1.bits(inner);
       if (id === OID.extKeyUsage) out.extKeyUsage = inner.children.map((c) => asn1.oid(c));
     }
@@ -150,6 +166,16 @@ function rsaSpki(spki: Uint8Array): Uint8Array {
   return asn1.seq(asn1.seq(asn1.oidDer(OID.rsa), asn1.nul()), key.raw);
 }
 
+function rsaModulusBits(spki: Uint8Array): number {
+  const key = asn1.bits(asn1.parse(spki).children[1]);
+  const modulus = key ? asn1.unsigned(asn1.parse(key).children[0]) : undefined;
+  if (!modulus || modulus.length === 0) throw new Error('an RSA key is malformed');
+  let top = modulus[0]!;
+  let bits = modulus.length * 8;
+  while (bits > 0 && (top & 0x80) === 0) { top <<= 1; bits--; }
+  return bits;
+}
+
 export type KeyUse =
   | { kind: 'ecdsa'; hash: string }
   | { kind: 'rsa-pkcs1'; hash: string }
@@ -171,6 +197,9 @@ export async function verifyWithKey(cert: Certificate, use: KeyUse, signature: U
     return subtle.verify({ name: 'Ed25519' }, key, plain(signature), plain(data));
   }
   if (cert.keyAlgorithm !== OID.rsa && cert.keyAlgorithm !== OID.rsaPss) throw new Error('the key is not an RSA key');
+  // C2PA 12.3.1 and 13.5.1.1: an RSA key has a modulus of at least 2048 bits.
+  const bits = rsaModulusBits(cert.spki);
+  if (bits < 2048) throw new Error(`the RSA key has a modulus of ${bits} bits, below the 2048 the specification requires`);
   const name = use.kind === 'rsa-pss' ? 'RSA-PSS' : 'RSASSA-PKCS1-v1_5';
   const key = await subtle.importKey('spki', plain(rsaSpki(cert.spki)), { name, hash: use.hash }, false, ['verify']);
   const params = use.kind === 'rsa-pss' ? { name, saltLength: use.salt } : { name };
@@ -219,6 +248,7 @@ export interface ChainResult {
 /** The requirements of 13.5 on the certificate that signs a claim. Returns the first one not met. */
 export function signerProfile(c: Certificate): string | undefined {
   if (c.version !== 3) return 'the signing certificate is not X.509 v3';
+  if (c.unprocessedCritical.length > 0) return `the signing certificate carries a critical extension W5 does not process (${c.unprocessedCritical.join(', ')})`;
   if (c.hasUniqueIds) return 'the signing certificate carries a unique identifier field';
   if (c.ca) return 'the signing certificate asserts cA';
   if (!c.keyUsage) return 'the signing certificate has no key usage extension';
@@ -257,9 +287,14 @@ export async function chainToAnchor(
     if (!within(current, at)) {
       return { ok: false, detail: `certificate "${current.name}" is valid ${day(current.notBefore)} to ${day(current.notAfter)}, not on ${day(at)}`, path };
     }
+    // RFC 5280 6.1.4: the issuer is a CA (k), may sign certificates when it states a key usage (n), and has no more
+    // CA certificates below it than its path length allows (l, m). 4.2: an unrecognised critical extension rejects.
+    // `depth` is the number of CA certificates already on the path below the candidate issuer.
+    const mayIssue = (c: Certificate) =>
+      c.ca && c.version === 3 && c.unprocessedCritical.length === 0 && (!c.keyUsage || keyCertSign(c)) && (c.pathLen === undefined || c.pathLen >= depth);
     const candidates = (pool: readonly Certificate[]) => pool.filter((c) => equal(c.subject, current.issuer));
     for (const anchor of candidates(anchors)) {
-      if (!anchor.ca || !within(anchor, at)) continue;
+      if (!mayIssue(anchor) || !within(anchor, at)) continue;
       let good = false;
       try { good = await signedBy(current, anchor); } catch { good = false; }
       if (good) {
@@ -269,7 +304,7 @@ export async function chainToAnchor(
     }
     let next: Certificate | undefined;
     for (const candidate of candidates(chain.slice(1))) {
-      if (candidate === current || !candidate.ca) continue;
+      if (candidate === current || !mayIssue(candidate)) continue;
       let good = false;
       try { good = await signedBy(current, candidate); } catch { good = false; }
       if (good) { next = candidate; break; }

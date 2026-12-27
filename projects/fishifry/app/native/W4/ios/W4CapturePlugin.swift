@@ -1,7 +1,8 @@
 // Way W4 on iOS: one still picture as Bayer RAW (not Apple ProRAW), delivered by AVFoundation as a DNG.
-// NOT BUILT YET (boundary B-0004). To wire in: add this file to the App target, register it with
-// bridge?.registerPluginInstance(W4CapturePlugin()) in a CAPBridgeViewController subclass's capacitorDidLoad(),
-// and keep NSCameraUsageDescription in Info.plist.
+// NOT BUILT YET (boundary B-0004): parsed by swiftc 6.4.4 on Linux, never compiled against Apple's SDK.
+// Wiring: this file is the only copy. ios/App/App.xcodeproj/project.pbxproj compiles it into the App target by
+// path (../../native/W4/ios/W4CapturePlugin.swift), and ios/App/App/FishifryBridgeViewController.swift registers
+// it in capacitorDidLoad(). Info.plist carries NSCameraUsageDescription.
 // Web side: bridge methods W4.capabilities, W4.captureStill, W4.read, W4.discard (src/ways/W4/capture.ts).
 
 import AVFoundation
@@ -57,9 +58,12 @@ public class W4CapturePlugin: CAPPlugin, CAPBridgedPlugin, AVCapturePhotoCapture
     @objc func capabilities(_ call: CAPPluginCall) {
         whenAllowed(call) {
             do {
-                let (_, output) = try self.makeSession()
-                let formats = output.availableRawPhotoPixelFormatTypes
-                let bayer = self.bayerFormat(output) != nil
+                // The session is kept alive while the output is asked: the formats belong to an output that is
+                // connected to a session with a video source.
+                let (session, output) = try self.makeSession()
+                let (formats, bayer) = withExtendedLifetime(session) {
+                    (output.availableRawPhotoPixelFormatTypes, self.bayerFormat(output) != nil)
+                }
                 var result: [String: Any] = ["raw": bayer, "details": ["RAW photo pixel formats offered: \(formats.count)"]]
                 if !bayer { result["reason"] = "the camera offers no Bayer RAW photo format" }
                 call.resolve(result)

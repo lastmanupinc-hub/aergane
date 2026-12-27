@@ -38,4 +38,10 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Way W4: one still picture as sensor data (Camera2 RAW_SENSOR). Asked at the moment of capture. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- fishifry works on files without any camera: the permission must not make a camera a requirement. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 </manifest>

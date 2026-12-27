@@ -17,6 +17,9 @@
 		9575E845302683A8004C1ED7 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E844302683A6004C1ED7 /* App.swift */; };
 		9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E846302683BC004C1ED7 /* CapacitorView.swift */; };
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
+		F15F000000000000000B000B /* FishifryBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F15F000000000000000B000F /* FishifryBridgeViewController.swift */; };
+		F15F00000000000000A1000B /* FishifryW1Plugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F15F00000000000000A1000F /* FishifryW1Plugin.swift */; };
+		F15F00000000000000A4000B /* W4CapturePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F15F00000000000000A4000F /* W4CapturePlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -31,6 +34,9 @@
 		9575E844302683A6004C1ED7 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		9575E846302683BC004C1ED7 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapacitorView.swift; sourceTree = "<group>"; };
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		F15F000000000000000B000F /* FishifryBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FishifryBridgeViewController.swift; sourceTree = "<group>"; };
+		F15F00000000000000A1000F /* FishifryW1Plugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FishifryW1Plugin.swift; path = ../../native/W1/ios/FishifryW1Plugin.swift; sourceTree = SOURCE_ROOT; };
+		F15F00000000000000A4000F /* W4CapturePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = W4CapturePlugin.swift; path = ../../native/W4/ios/W4CapturePlugin.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -69,6 +75,9 @@
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
+				F15F000000000000000B000F /* FishifryBridgeViewController.swift */,
+				F15F00000000000000A1000F /* FishifryW1Plugin.swift */,
+				F15F00000000000000A4000F /* W4CapturePlugin.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
@@ -162,6 +171,9 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
+				F15F000000000000000B000B /* FishifryBridgeViewController.swift in Sources */,
+				F15F00000000000000A1000B /* FishifryW1Plugin.swift in Sources */,
+				F15F00000000000000A4000B /* W4CapturePlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

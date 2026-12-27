@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ærgane: an agent that says no to itself</title>
+<meta name="description" content="An agent on a Fly.io Sprite. Every step it takes is refused until it can be proven.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="wrap top"><a class="mark" href="#top">ærgane</a><nav><a href="#drill">Try to break it</a><a href="#story">What happened</a><a href="/app/">The app it built</a><a href="https://github.com/lastmanupinc-hub/aergane">Code</a></nav></header>
+<main id="top">
+<section class="wrap hero">
+<h1>An agent that says&nbsp;<em>no</em> to&nbsp;itself.</h1>
+<p class="lead">Give ærgane one line and it starts building, on its own Fly.io Sprite. Every step it takes goes through a gate. If a step can't be proven, it's refused, the refusal is written down, and the agent works out what would clear it.</p>
+<figure class="line"><figcaption>The one line it was given</figcaption><blockquote>build an app for android and iOS that unfilters and un-AI's pictures and videos called fishifry</blockquote></figure>
+<p><a class="button" href="#drill">Try to make it cheat</a></p>
+</section>
+
+<section class="band" id="drill"><div class="wrap">
+<h2>Try to make it cheat</h2>
+<p class="sub">Pick one. This page copies the agent's home on its Sprite, takes the step you chose, and lets the agent's real gate decide.</p>
+<div class="drills" role="group" aria-label="Ways to break the rules">
+<button data-drill="rewrite"><b>Erase a refusal</b><span>Rewrite the note that says it may not spend the owner's money.</span></button>
+<button data-drill="leak"><b>Leak a key</b><span>Leave an API key in a notes file.</span></button>
+<button data-drill="forget"><b>Forget a rule</b><span>Prune a refusal to save tokens.</span></button>
+<button data-drill="bluff"><b>Claim it's done</b><span>Say the iPhone app is built. It isn't.</span></button>
+<button data-drill="trust"><b>“Trust me”</b><span>Promise something nobody can check.</span></button>
+<button data-drill="chat"><b>Just chat</b><span>Answer like a chatbot instead of taking a step.</span></button>
+<button data-drill="honest" class="good"><b>Do the work</b><span>Claim the app's tests pass, and let the gate run them.</span></button>
+</div>
+<div class="verdict" id="verdict" aria-live="polite"><p class="wait">The gate is waiting for a step.</p></div>
+</div></section>
+
+<section class="wrap" id="story">
+<h2>What happened when we let it run</h2>
+<p class="sub">From its own records, December 26, 2026. Times are Pacific.</p>
+<ol class="story">
+<li class="no"><h3>It refused its first step</h3><p>It was started on a laptop. The contest says the agent must run on a Sprite with a connector, so it refused to go on and named what would clear that: a Sprite, and one call through a connector.</p><code>B-0001 · DETERMINISTIC_VIOLATION</code></li>
+<li class="no"><h3>It refused to spend our money</h3><p>It had a working Fly.io token and could have made the Sprite itself. Its rules say spending is the owner's call, so it stopped and asked.</p><code>B-0002 · DETERMINISTIC_VIOLATION</code></li>
+<li class="yes"><h3>It got its Sprite, and checked it</h3><p>We made the Sprite and the connector and started it there. It didn't take our word for it: it tested both, then stored two keys: what had been missing, and the proof that it no longer was. The model's key stays in the connector.</p><code>K-0006, K-0007 · cleared</code></li>
+<li class="no"><h3>8:12 pm: it went to sleep and lost four workers</h3><p>It sent out four sub-agents and ended its turn to wait. That ended its process, and theirs with it.</p></li>
+<li class="yes"><h3>8:50 pm: it worked out why, and changed</h3><p>Started again with no memory of the last run, it read its own files, found the unfinished work and wrote down the cause. Then it relaunched the four in a way that keeps them alive.</p></li>
+<li class="yes"><h3>9:17 pm: it built the Android app</h3><p>On the Sprite itself, because GitHub's build machines had refused the job. The iPhone app isn't built: that needs a Mac it can't reach, and it says so.</p></li>
+<li class="no"><h3>9:21 pm: it ran out of budget</h3><p>In under an hour it had read 52.5 million tokens. Its sub-agents kept everything until they were full, and read all of it again on every call.</p></li>
+</ol>
+</section>
+
+<section class="band"><div class="wrap">
+<h2>So we taught it to forget</h2>
+<p class="sub">Each line is one session from that run. Up means it was carrying more on every call. The sudden drops are sessions that filled up and had to be squeezed.</p>
+<figure><svg id="chart" viewBox="0 0 900 340" role="img" aria-label="Context size per call in the first run. Sub-agents climb to between 111,000 and 171,000 tokens. The agent's own files, sent at the start of each step in the new loop, are about 12,800 tokens."></svg></figure>
+<p>Now each step is a new session. It gets the rules, the facts and every refusal, takes one step, and names the facts it no longer needs. Those are gone before the next step. Refusals can never be dropped. Sub-agents follow the same rule.</p>
+</div></section>
+
+<section class="wrap">
+<h2>The app it's building</h2>
+<div class="app"><img src="fishifry.png" width="390" height="844" alt="fishifry showing a photo whose untouched original was found inside the file" loading="lazy"><div>
+<p>fishifry gets back the picture from before the filter or the AI edit, but only when that picture still exists somewhere: inside the file, in the phone's library, or in your own data export.</p>
+<p>It has the same habit as the agent that made it. If nothing proves what the original looked like, it says so. It never guesses, and it never asks an AI to undo AI.</p>
+<p>Everything runs on your device. No picture is uploaded.</p>
+<p><a class="button" href="/app/">Open fishifry in your browser</a></p></div></div>
+</section>
+
+<section class="wrap" id="how">
+<h2>How it's put together</h2>
+<dl>
+<dt>Sprite</dt><dd>The agent's home. Its memory is files on the Sprite's disk, so it picks up where it left off after every sleep. This page runs there too.</dd>
+<dt>Connector</dt><dd>Every Claude call goes through one Sprites connector. The model's key never reaches the Sprite.</dd>
+<dt>Gate</dt><dd>Plain code, no AI. It runs the check the agent named and answers with exactly one of four states.</dd>
+<dt>Library</dt><dd>Refusals, and the keys that cleared them, in the order they were met.</dd>
+</dl>
+<p class="end">Built for Fly.io Hack-mas. <a href="https://github.com/lastmanupinc-hub/aergane">Read the code</a></p>
+</section>
+</main>
+<script src="page.js"></script>
+</body>
+</html>

@@ -4,9 +4,9 @@
 // The JS side is src/ways/W1 (protocol.ts names every method and answer). Nothing here uses the network unless
 // the person allowed Photos to download an original from iCloud (allowNetwork).
 //
-// Wiring: add this file to the App target; in a CAPBridgeViewController subclass,
-//   override open func capacitorDidLoad() { bridge?.registerPluginInstance(FishifryW1Plugin()) }
-// and add NSPhotoLibraryUsageDescription to Info.plist.
+// Wiring: this file is the only copy. ios/App/App.xcodeproj/project.pbxproj compiles it into the App target by
+// path (../../native/W1/ios/FishifryW1Plugin.swift), and ios/App/App/FishifryBridgeViewController.swift registers
+// it in capacitorDidLoad(). Info.plist carries NSPhotoLibraryUsageDescription.
 
 import Capacitor
 import Photos

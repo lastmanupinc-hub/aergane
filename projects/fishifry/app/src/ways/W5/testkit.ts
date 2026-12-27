@@ -23,15 +23,35 @@ export function m(v: unknown): Cbor {
 
 // ---- keys and certificates -----------------------------------------------------------------------------
 
-export interface Key { privateKey: CryptoKey; spki: Uint8Array }
+export type KeyAlg = 'EdDSA' | 'ES256';
+export interface Key { privateKey: CryptoKey; spki: Uint8Array; alg: KeyAlg }
+
+const unBase64Url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
 /** An Ed25519 key pair from a 32-byte seed. */
 export async function ed25519(seed: Uint8Array): Promise<Key> {
   const pkcs8 = concat([fromHex('302e020100300506032b657004220420'), seed]);
   const extractable = await crypto.subtle.importKey('pkcs8', plain(pkcs8), { name: 'Ed25519' }, true, ['sign']);
   const jwk = await crypto.subtle.exportKey('jwk', extractable);
-  const x = Uint8Array.from(atob(jwk.x!.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-  return { privateKey: extractable, spki: concat([fromHex('302a300506032b6570032100'), x]) };
+  return { privateKey: extractable, alg: 'EdDSA', spki: concat([fromHex('302a300506032b6570032100'), unBase64Url(jwk.x!)]) };
+}
+
+/**
+ * A P-256 key pair from a 32-byte scalar. WebCrypto's ECDSA draws a fresh nonce for every signature, so the bytes of
+ * a vector signed with it differ from run to run; what W5 answers for it does not.
+ */
+export async function p256(scalar: Uint8Array): Promise<Key> {
+  const pkcs8 = concat([fromHex('3041020100301306072a8648ce3d020106082a8648ce3d030107042730250201010420'), scalar]);
+  const extractable = await crypto.subtle.importKey('pkcs8', plain(pkcs8), { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+  const jwk = await crypto.subtle.exportKey('jwk', extractable);
+  const point = concat([Uint8Array.of(4), unBase64Url(jwk.x!), unBase64Url(jwk.y!)]);
+  return { privateKey: extractable, alg: 'ES256', spki: asn1.seq(asn1.seq(asn1.oidDer(OID.ecPublicKey), asn1.oidDer(OID.p256)), asn1.bitString(point)) };
+}
+
+/** The signature in the form COSE carries it: 64 bytes for Ed25519, r || s for ECDSA. */
+async function signRaw(key: Key, data: Uint8Array): Promise<Uint8Array> {
+  const algorithm = key.alg === 'ES256' ? { name: 'ECDSA', hash: 'SHA-256' } : { name: 'Ed25519' };
+  return new Uint8Array(await crypto.subtle.sign(algorithm, key.privateKey, plain(data)));
 }
 
 export const seed = (n: number) => new Uint8Array(32).fill(n);
@@ -65,7 +85,7 @@ export const NOW = Date.UTC(2026, 11, 26, 12);
 
 /** An X.509 v3 certificate signed with the issuer's Ed25519 key. */
 export async function certificate(spec: CertSpec): Promise<Uint8Array> {
-  const algorithm = asn1.seq(asn1.oidDer(OID.ed25519));
+  const algorithm = asn1.seq(asn1.oidDer(spec.issuer.alg === 'ES256' ? OID.ecdsaSha256 : OID.ed25519));
   const ext = (oid: string, critical: boolean, value: Uint8Array) =>
     asn1.seq(asn1.oidDer(oid), ...(critical ? [asn1.bool(true)] : []), asn1.octets(value));
   const extensions: Uint8Array[] = [];
@@ -83,7 +103,12 @@ export async function certificate(spec: CertSpec): Promise<Uint8Array> {
     spec.subject.spki,
     asn1.explicit(3, asn1.seq(...extensions)),
   );
-  const signature = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, spec.issuer.privateKey, plain(tbs)));
+  let signature = await signRaw(spec.issuer, tbs);
+  if (spec.issuer.alg === 'ES256') {
+    // X.509 carries an ECDSA signature as SEQUENCE { r INTEGER, s INTEGER }, each in its shortest form.
+    const shortest = (v: Uint8Array) => { let i = 0; while (i < v.length - 1 && v[i] === 0) i++; return v.subarray(i); };
+    signature = asn1.seq(asn1.integer(shortest(signature.subarray(0, 32))), asn1.integer(shortest(signature.subarray(32))));
+  }
   return asn1.seq(tbs, algorithm, asn1.bitString(signature));
 }
 
@@ -93,18 +118,32 @@ export interface Pki {
   anchor: Certificate;
   signer: Key;
   signerCert: Uint8Array;
+  /** Certificates between the signer and the root, nearest the signer first; they follow the signer in x5chain. */
+  chain?: Uint8Array[];
 }
 
 /** A root CA and one claim-signing certificate under it. `overrides` changes the signing certificate. */
-export async function pki(overrides: Partial<CertSpec> = {}, rootSeed = 1, signerSeed = 2): Promise<Pki> {
-  const root = await ed25519(seed(rootSeed));
-  const signer = await ed25519(seed(signerSeed));
+export async function pki(overrides: Partial<CertSpec> = {}, rootSeed = 1, signerSeed = 2, alg: KeyAlg = 'EdDSA'): Promise<Pki> {
+  const make = alg === 'ES256' ? p256 : ed25519;
+  const root = await make(seed(rootSeed));
+  const signer = await make(seed(signerSeed));
   const rootCert = await certificate({ cn: `Test Root ${rootSeed}`, serial: 1, subject: root, issuerCn: `Test Root ${rootSeed}`, issuer: root, ca: true });
   const signerCert = await certificate({
     cn: 'Test Camera', serial: 2, subject: signer, issuerCn: `Test Root ${rootSeed}`, issuer: root,
     eku: [OID.c2paClaimSigning], ...overrides,
   });
   return { root, rootCert, anchor: parseCertificate(rootCert), signer, signerCert };
+}
+
+/** A root, one certificate under it (a CA unless `middle` says otherwise), and a claim-signing certificate under that. */
+export async function pkiWithMiddle(middle: Partial<CertSpec> = {}, rootSeed = 1, middleSeed = 9, signerSeed = 2): Promise<Pki> {
+  const root = await ed25519(seed(rootSeed));
+  const mid = await ed25519(seed(middleSeed));
+  const signer = await ed25519(seed(signerSeed));
+  const rootCert = await certificate({ cn: `Test Root ${rootSeed}`, serial: 1, subject: root, issuerCn: `Test Root ${rootSeed}`, issuer: root, ca: true });
+  const midCert = await certificate({ cn: 'Test Middle', serial: 3, subject: mid, issuerCn: `Test Root ${rootSeed}`, issuer: root, ca: true, ...middle });
+  const signerCert = await certificate({ cn: 'Test Camera', serial: 2, subject: signer, issuerCn: 'Test Middle', issuer: mid, eku: [OID.c2paClaimSigning] });
+  return { root, rootCert, anchor: parseCertificate(rootCert), signer, signerCert, chain: [midCert] };
 }
 
 // ---- JUMBF --------------------------------------------------------------------------------------------
@@ -147,6 +186,10 @@ export interface ManifestSpec {
   version?: 1 | 2;
   /** Changes the assertion bytes after the claim was signed. */
   tamper?: (label: string, bytes: Uint8Array) => Uint8Array;
+  /** A COSE structure off the profile: no tag 18; the chain also under the text label; the chain in both buckets. */
+  cose?: 'untagged' | 'text-label-too' | 'both-buckets';
+  /** Flips one bit of the signature value. */
+  breakSignature?: boolean;
 }
 
 /** A standard manifest: assertion store, claim, signature (COSE_Sign1 tagged, EdDSA, x5chain protected). */
@@ -158,9 +201,16 @@ export async function manifest(spec: ManifestSpec): Promise<Uint8Array> {
     ? m({ claim_generator: 'fishifry-testkit/1', claim_generator_info: [{ name: 'fishifry testkit' }], signature: signatureUrl, assertions: refs, 'dc:format': 'image/jpeg', instanceID: `xmp:iid:${spec.label}`, alg: 'sha256' })
     : m({ instanceID: `xmp:iid:${spec.label}`, claim_generator_info: { name: 'fishifry testkit' }, signature: signatureUrl, created_assertions: refs, alg: 'sha256' });
   const claimBytes = encode(claim);
-  const protectedBytes = encode(new Map<Cbor, Cbor>([[1, -8], [33, [spec.pki.signerCert]]]));
-  const signature = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, spec.pki.signer.privateKey, plain(toBeSigned(protectedBytes, claimBytes))));
-  const cose = encode(new Tagged(18, [protectedBytes, new Map<Cbor, Cbor>(), null, signature]));
+  const x5chain = [spec.pki.signerCert, ...(spec.pki.chain ?? [])];
+  const protectedHeader = new Map<Cbor, Cbor>([[1, spec.pki.signer.alg === 'ES256' ? -7 : -8], [33, x5chain]]);
+  if (spec.cose === 'text-label-too') protectedHeader.set('x5chain', x5chain);
+  const unprotectedHeader = new Map<Cbor, Cbor>();
+  if (spec.cose === 'both-buckets') unprotectedHeader.set(33, x5chain);
+  const protectedBytes = encode(protectedHeader);
+  const signature = await signRaw(spec.pki.signer, toBeSigned(protectedBytes, claimBytes));
+  if (spec.breakSignature) signature[signature.length - 1]! ^= 1;
+  const sign1: Cbor = [protectedBytes, unprotectedHeader, null, signature];
+  const cose = encode(spec.cose === 'untagged' ? sign1 : new Tagged(18, sign1));
   const stored = [...spec.assertions, ...(spec.unlisted ?? [])].map((a) => (spec.tamper ? spec.tamper(a.label, a.bytes) : a.bytes));
   return superbox(
     UUID.manifest, spec.label,
@@ -206,19 +256,23 @@ export function jpeg(storeBytes: Uint8Array | undefined, scan: Uint8Array, extra
   return { file, start: SOI.length + APP0.length + extra.length, length: segments.length };
 }
 
-/** Everything a signed JPEG needs, settled in a fixed number of passes so the data hash covers the final bytes. */
+/**
+ * Everything a signed JPEG needs, settled in a fixed number of passes so the data hash covers the final bytes.
+ * `widen` makes the exclusion run that many bytes past the APP11 segments, into bytes the hash then leaves out.
+ */
 export async function signedJpeg(
   build: (binding: Assertion) => Promise<Uint8Array>,
   scan: Uint8Array,
   extra: Uint8Array = new Uint8Array(0),
+  widen = 0,
 ): Promise<Uint8Array> {
   let start = 0;
   let length = 0;
   let hash: Uint8Array = new Uint8Array(32);
   for (let pass = 0; pass < 4; pass++) {
-    const binding = cborAssertion('c2pa.hash.data', { exclusions: [{ start, length }], name: 'jumbf manifest', alg: 'sha256', hash, pad: new Uint8Array(0) });
+    const binding = cborAssertion('c2pa.hash.data', { exclusions: [{ start, length: length + widen }], name: 'jumbf manifest', alg: 'sha256', hash, pad: new Uint8Array(0) });
     const built = jpeg(await build(binding), scan, extra);
-    const outside = concat([built.file.subarray(0, built.start), built.file.subarray(built.start + built.length)]);
+    const outside = concat([built.file.subarray(0, built.start), built.file.subarray(built.start + built.length + widen)]);
     const wanted = await sha256(outside);
     if (built.start === start && built.length === length && wanted.every((v, i) => v === hash[i])) return built.file;
     start = built.start;
@@ -228,19 +282,22 @@ export async function signedJpeg(
   throw new Error('the test vector did not settle');
 }
 
-/** An MP4-shaped file: ftyp, the C2PA uuid box, moov, mdat. The BMFF hash excludes the C2PA box and ftyp. */
-export async function signedMp4(build: (binding: Assertion) => Promise<Uint8Array>, media: Uint8Array, version: 2 | 3 = 3): Promise<Uint8Array> {
-  const ftyp = box('ftyp', fromAscii('isom'), Uint8Array.of(0, 0, 2, 0), fromAscii('isomiso2mp41'));
+/**
+ * An MP4-shaped file: ftyp, the C2PA uuid box, moov, mdat. The BMFF hash excludes the C2PA box and mfra, the two
+ * exclusions C2PA A.5.5 requires. `extra` adds exclusions to the list without changing the hash.
+ */
+export async function signedMp4(build: (binding: Assertion) => Promise<Uint8Array>, media: Uint8Array, version: 2 | 3 = 3, extra: unknown[] = [], brands = 'isomisomiso2mp41'): Promise<Uint8Array> {
+  const ftyp = box('ftyp', fromAscii(brands.slice(0, 4)), Uint8Array.of(0, 0, 2, 0), fromAscii(brands.slice(4)));
   const moov = box('moov', box('mvhd', new Uint8Array(100)));
   const mdat = box('mdat', media);
   const c2pa = (storeBytes: Uint8Array) => box('uuid', fromHex(C2PA_BMFF_UUID), Uint8Array.of(0, 0, 0, 0), toUtf8('manifest'), Uint8Array.of(0), new Uint8Array(8), storeBytes);
-  const exclusions = [{ xpath: '/uuid', data: [{ offset: 8, value: fromHex(C2PA_BMFF_UUID) }] }, { xpath: '/ftyp' }];
+  const exclusions = [{ xpath: '/uuid', data: [{ offset: 8, value: fromHex(C2PA_BMFF_UUID) }] }, { xpath: '/mfra' }, ...extra];
   let hash: Uint8Array = new Uint8Array(32);
   for (let pass = 0; pass < 4; pass++) {
     const binding = cborAssertion(`c2pa.hash.bmff.v${version}`, { exclusions, alg: 'sha256', hash, name: 'jumbf manifest' });
     const uuidBox = c2pa(await build(binding));
     const moovAt = ftyp.length + uuidBox.length;
-    const wanted = await sha256(concat([u64be(moovAt), moov, u64be(moovAt + moov.length), mdat]));
+    const wanted = await sha256(concat([u64be(0), ftyp, u64be(moovAt), moov, u64be(moovAt + moov.length), mdat]));
     if (wanted.every((v, i) => v === hash[i])) return concat([ftyp, uuidBox, moov, mdat]);
     hash = wanted;
   }
@@ -265,6 +322,73 @@ export function png(storeBytes: Uint8Array | undefined): Uint8Array {
     pngChunk('IDAT', fromHex('789c6360000000020001')),
     pngChunk('IEND', new Uint8Array(0)),
   ]);
+}
+
+/** A signed PNG: the data hash leaves out the whole caBX chunk (length, type, data, CRC), as C2PA 16.3.1.4 says. */
+export async function signedPng(build: (binding: Assertion) => Promise<Uint8Array>): Promise<Uint8Array> {
+  const start = PNG_SIGNATURE.length + 12 + 13;
+  let length = 0;
+  let hash: Uint8Array = new Uint8Array(32);
+  for (let pass = 0; pass < 4; pass++) {
+    const binding = cborAssertion('c2pa.hash.data', { exclusions: [{ start, length }], name: 'jumbf manifest', alg: 'sha256', hash, pad: new Uint8Array(0) });
+    const storeBytes = await build(binding);
+    const file = png(storeBytes);
+    const wanted = await sha256(concat([file.subarray(0, start), file.subarray(start + 12 + storeBytes.length)]));
+    if (length === 12 + storeBytes.length && wanted.every((v, i) => v === hash[i])) return file;
+    length = 12 + storeBytes.length;
+    hash = wanted;
+  }
+  throw new Error('the test vector did not settle');
+}
+
+/** A signed WebP-shaped file: RIFF, one VP8 chunk, the C2PA chunk last. The data hash leaves out the C2PA chunk. */
+export async function signedWebp(build: (binding: Assertion) => Promise<Uint8Array>, media: Uint8Array): Promise<Uint8Array> {
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = new Uint8Array(8 + data.length + (data.length & 1));
+    out.set(fromAscii(type), 0);
+    new DataView(out.buffer).setUint32(4, data.length, true);
+    out.set(data, 8);
+    return out;
+  };
+  const vp8 = chunk('VP8 ', media);
+  const start = 12 + vp8.length;
+  let length = 0;
+  let hash: Uint8Array = new Uint8Array(32);
+  for (let pass = 0; pass < 4; pass++) {
+    const binding = cborAssertion('c2pa.hash.data', { exclusions: [{ start, length }], name: 'jumbf manifest', alg: 'sha256', hash, pad: new Uint8Array(0) });
+    const c2pa = chunk('C2PA', await build(binding));
+    const head = new Uint8Array(12);
+    head.set(fromAscii('RIFF'), 0);
+    new DataView(head.buffer).setUint32(4, 4 + vp8.length + c2pa.length, true);
+    head.set(fromAscii('WEBP'), 8);
+    const wanted = await sha256(concat([head, vp8]));
+    if (length === c2pa.length && wanted.every((v, i) => v === hash[i])) return concat([head, vp8, c2pa]);
+    length = c2pa.length;
+    hash = wanted;
+  }
+  throw new Error('the test vector did not settle');
+}
+
+/** A signed TIFF-shaped file, little-endian: one directory with ImageWidth and the C2PA entry, the store after it. */
+export async function signedTiff(build: (binding: Assertion) => Promise<Uint8Array>): Promise<Uint8Array> {
+  const start = 8 + 2 + 2 * 12 + 4;
+  let length = 0;
+  let hash: Uint8Array = new Uint8Array(32);
+  for (let pass = 0; pass < 4; pass++) {
+    const binding = cborAssertion('c2pa.hash.data', { exclusions: [{ start, length }], name: 'jumbf manifest', alg: 'sha256', hash, pad: new Uint8Array(0) });
+    const storeBytes = await build(binding);
+    const head = new Uint8Array(start);
+    const view = new DataView(head.buffer);
+    head.set(fromHex('49492a0008000000'), 0);
+    view.setUint16(8, 2, true);
+    view.setUint16(10, 256, true); view.setUint16(12, 3, true); view.setUint32(14, 1, true); view.setUint32(18, 1, true);
+    view.setUint16(22, 0xcd41, true); view.setUint16(24, 7, true); view.setUint32(26, storeBytes.length, true); view.setUint32(30, start, true);
+    const wanted = await sha256(head);
+    if (length === storeBytes.length && wanted.every((v, i) => v === hash[i])) return concat([head, storeBytes]);
+    length = storeBytes.length;
+    hash = wanted;
+  }
+  throw new Error('the test vector did not settle');
 }
 
 /** An XMP packet declaring an IPTC digital source type, as an APP1 segment. */

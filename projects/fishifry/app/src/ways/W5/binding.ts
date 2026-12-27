@@ -1,34 +1,45 @@
 // Hard bindings (C2PA 16.3): does the signed hash cover the bytes of this file?
 // Implemented: the data hash (c2pa.hash.data) and the BMFF hash (c2pa.hash.bmff.v2 / .v3) without Merkle trees.
 // Not implemented, and reported as such: the general box hash, Merkle-tree BMFF hashes, collection and
-// multi-asset hashes.
+// segment hashes.
 
 import type { MediaInput } from '../../core/types.ts';
-import { equal, feed, hashAlg, hasher, u64be } from './bytes.ts';
+import { equal, feed, hashAlg, hasher, hex, u64be } from './bytes.ts';
 import type { HashAlg } from './bytes.ts';
 import { bin, get, isMap, list, str } from './cbor.ts';
 import type { Cbor } from './cbor.ts';
-import { bmffBoxAt, bmffTopLevel } from './locate.ts';
-import type { BmffBox } from './locate.ts';
+import { C2PA_BMFF_UUID, bmffBoxAt, bmffTopLevel } from './locate.ts';
+import type { BmffBox, Span } from './locate.ts';
 
 export interface BindingResult {
   ok: boolean;
   detail: string;
 }
 
-export const HARD_BINDING_LABELS = ['c2pa.hash.data', 'c2pa.hash.bmff', 'c2pa.hash.boxes', 'c2pa.hash.collection.data', 'c2pa.hash.multi-asset'];
+/**
+ * C2PA 14.10.1.2: "exactly one hard binding to content assertion - either a c2pa.hash.data, a c2pa.hash.boxes, a
+ * c2pa.hash.collection.data, a c2pa.hash.segment, c2pa.hash.bmff.v2 (deprecated), or a c2pa.hash.bmff.v3".
+ * Not in the list: c2pa.hash.bmff ("Validators shall ignore any c2pa.hash.bmff assertions", 16.3.2.1) and
+ * c2pa.hash.multi-asset ("not itself considered a hard binding", 12.2.2.8).
+ */
+export const HARD_BINDING_LABELS = ['c2pa.hash.data', 'c2pa.hash.boxes', 'c2pa.hash.collection.data', 'c2pa.hash.segment', 'c2pa.hash.bmff.v2', 'c2pa.hash.bmff.v3'];
 
 export function isHardBinding(label: string): boolean {
-  const base = label.replace(/__\d+$/, '').replace(/\.v\d+$/, '');
-  return HARD_BINDING_LABELS.includes(base);
+  return HARD_BINDING_LABELS.includes(label.replace(/__\d+$/, ''));
 }
 
 function algOf(assertion: Cbor, claimAlg: string | undefined): HashAlg | undefined {
   return hashAlg(str(get(assertion, 'alg')) ?? claimAlg);
 }
 
-/** c2pa.hash.data: every byte of the file in order, except the exclusion ranges. */
-export async function dataHash(input: MediaInput, assertion: Cbor, claimAlg: string | undefined): Promise<BindingResult> {
+/**
+ * c2pa.hash.data: every byte of the file in order, except the exclusion ranges. W5 accepts an exclusion only where
+ * it lies inside the container's wrapping of the manifest store (`carried`): 14.12.1.1 has the validator "ensure that
+ * the data contained within the exclusion range containing the C2PA Manifest Store consists of only the C2PA Manifest
+ * Store and any appropriate padding". The specification also lets a generator leave metadata out of the hash and has
+ * the validator report it; W5 is stricter: bytes left out of the hash are bytes it cannot call unchanged.
+ */
+export async function dataHash(input: MediaInput, assertion: Cbor, claimAlg: string | undefined, carried: readonly Span[]): Promise<BindingResult> {
   const alg = algOf(assertion, claimAlg);
   const expected = bin(get(assertion, 'hash'));
   if (!alg || !expected) return { ok: false, detail: 'the data hash names no supported algorithm or carries no hash' };
@@ -36,7 +47,12 @@ export async function dataHash(input: MediaInput, assertion: Cbor, claimAlg: str
   for (const e of list(get(assertion, 'exclusions'))) {
     const start = get(e, 'start');
     const length = get(e, 'length');
-    if (typeof start !== 'number' || typeof length !== 'number') return { ok: false, detail: 'a data hash exclusion is malformed' };
+    if (typeof start !== 'number' || typeof length !== 'number' || !Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start < 0 || length < 0) {
+      return { ok: false, detail: 'a data hash exclusion is malformed' };
+    }
+    if (!carried.some((c) => start >= c.start && start + length <= c.end)) {
+      return { ok: false, detail: `the data hash leaves out bytes ${start} to ${start + length}, which lie outside the embedded content credentials: the signed hash does not cover them, so W5 cannot say they are unchanged` };
+    }
     ranges.push({ start, length });
   }
   const h = hasher(alg);
@@ -157,11 +173,23 @@ export async function bmffHash(input: MediaInput, label: string, assertion: Cbor
   const expected = bin(get(assertion, 'hash'));
   if (!alg || !expected) return { ok: false, detail: 'the BMFF hash names no supported algorithm or carries no hash' };
   const exclusions: Exclusion[] = [];
+  // 14.12.2: without an exclusions array of at least one entry the assertion is malformed.
+  if (list(get(assertion, 'exclusions')).length === 0) return { ok: false, detail: 'the BMFF hash carries no exclusion list' };
+  let manifestBoxExcluded = false;
   for (const e of list(get(assertion, 'exclusions'))) {
     const x = readExclusion(e);
     if (typeof x === 'string') return { ok: false, detail: x };
+    // A.5.5 requires two exclusions (the C2PA uuid box, and mfra); 14.12.2 also names free and skip. W5 accepts these
+    // top-level boxes and no other: any other excluded box holds bytes the signed hash does not cover.
+    const top = x.path.length === 1 ? x.path[0]!.name : '';
+    const c2paBox = top === 'uuid' && x.data.some((d) => d.offset === 8 && hex(d.value) === C2PA_BMFF_UUID);
+    if (c2paBox && x.subset.length === 0) manifestBoxExcluded = true;
+    if (!c2paBox && top !== 'mfra' && top !== 'free' && top !== 'skip') {
+      return { ok: false, detail: `the BMFF hash leaves out "${x.path.map((p) => '/' + p.name + (p.index === undefined ? '' : `[${p.index}]`)).join('')}", which is not the content credentials box: the signed hash does not cover those bytes, so W5 cannot say they are unchanged` };
+    }
     exclusions.push(x);
   }
+  if (!manifestBoxExcluded) return { ok: false, detail: 'the BMFF hash does not exclude the content credentials box as the specification requires (A.5.5)' };
   const top = await bmffTopLevel(input);
   const excluded: Excluded[] = [];
   for (const x of exclusions) await findExcluded(input, top, x, excluded);
@@ -211,10 +239,10 @@ export async function bmffHash(input: MediaInput, label: string, assertion: Cbor
 }
 
 /** Validates the one hard binding of the active manifest against the file. */
-export async function validateBinding(input: MediaInput, label: string, assertion: Cbor, claimAlg: string | undefined): Promise<BindingResult> {
+export async function validateBinding(input: MediaInput, label: string, assertion: Cbor, claimAlg: string | undefined, carried: readonly Span[]): Promise<BindingResult> {
   if (!isMap(assertion)) return { ok: false, detail: `${label} is not a CBOR map` };
   const base = label.replace(/__\d+$/, '');
-  if (base === 'c2pa.hash.data') return dataHash(input, assertion, claimAlg);
+  if (base === 'c2pa.hash.data') return dataHash(input, assertion, claimAlg, carried);
   if (base.startsWith('c2pa.hash.bmff')) return bmffHash(input, base, assertion, claimAlg);
   return { ok: false, detail: `the hard binding ${base} is a kind W5 does not validate (it validates c2pa.hash.data and c2pa.hash.bmff.v2/.v3 without Merkle trees)` };
 }

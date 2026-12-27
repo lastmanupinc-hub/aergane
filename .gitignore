@@ -14,3 +14,8 @@ local.properties
 .DS_Store
 Thumbs.db
 *.log
+
+# generated demo site
+projects/fishifry/demo/site/
+
+__pycache__/

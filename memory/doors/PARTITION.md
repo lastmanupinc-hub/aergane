@@ -38,10 +38,10 @@ State values: open | passed (key) | refused (boundary) | closed. One file per do
 ## Secondary doors (build the requirements to pass primary gates)
 | id | door | rule it serves | state |
 |---|---|---|---|
-| S1 | the agent runs on a Fly.io Sprite and calls at least one connector | Hack-mas rule 3, 7, 8 | refused: B-0001, B-0002 (waits on the owner) |
+| S1 | the agent runs on a Fly.io Sprite and calls at least one connector | Hack-mas rule 3, 7, 8 | passed: K-0006, K-0007 |
 | S2 | fixed meaning of "unfilter" and "un-AI" with a decidable outcome per file | objective | passed: K-0002 |
 | S3 | build hosts: GitHub-hosted runners (ubuntu-latest; xcode-27) | P1, P2 | refused: B-0003 (requirement (a) met, K-0005), B-0004 (waits on the owner) |
-| S4 | code link: public GitHub repository | Hack-mas rule 4 | open: app tree public as `fishifry` (K-0005); the home is in private `fishifry-agent` until the owner sends the entry |
+| S4 | code link: public GitHub repository | Hack-mas rule 4 | open: the owner made the whole home public as `lastmanupinc-hub/aergane` (F-0008); app tree also public as `fishifry` (K-0005); the Sprite holds no credential to push |
 | S5 | demo at a public URL | Hack-mas rule 4 | open |
 | S6 | short description and post draft for the owner | Hack-mas rule 4; owner rule 1 | open |
 

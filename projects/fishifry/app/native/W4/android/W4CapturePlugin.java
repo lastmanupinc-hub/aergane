@@ -1,7 +1,8 @@
 // Way W4 on Android: one still picture as sensor data (ImageFormat.RAW_SENSOR), written as a DNG by DngCreator.
-// NOT BUILT YET (boundary B-0004). To wire in: copy to android/app/src/main/java/com/fishifry/app/ways/w4/,
-// call registerPlugin(W4CapturePlugin.class) in MainActivity before super.onCreate, and add
-// <uses-permission android:name="android.permission.CAMERA" /> to AndroidManifest.xml.
+// Compiled into the Android shell from this place (the only copy): android/app/build.gradle names this folder
+// as a Java source folder, MainActivity calls registerPlugin(W4CapturePlugin.class) before super.onCreate, and
+// AndroidManifest.xml asks for android.permission.CAMERA with the camera feature not required.
+// Built on 2026-12-27 (debug and minified release). Not run on a device yet: no capture has been taken with it.
 // Web side: bridge methods W4.capabilities, W4.captureStill, W4.read, W4.discard (src/ways/W4/capture.ts).
 package com.fishifry.app.ways.w4;
 
@@ -15,6 +16,7 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CameraMetadata;
+import android.hardware.camera2.CaptureFailure;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
 import android.hardware.camera2.DngCreator;
@@ -216,6 +218,11 @@ public class W4CapturePlugin extends Plugin {
                                                     public void onCaptureCompleted(CameraCaptureSession c, CaptureRequest r, TotalCaptureResult total) {
                                                         result = total;
                                                         write(camera);
+                                                    }
+
+                                                    @Override
+                                                    public void onCaptureFailed(CameraCaptureSession c, CaptureRequest r, CaptureFailure failure) {
+                                                        end(camera, "The camera failed the capture (reason " + failure.getReason() + ")");
                                                     }
                                                 }, handler);
                                             } catch (CameraAccessException e) {

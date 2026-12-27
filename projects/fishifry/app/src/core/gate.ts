@@ -2,7 +2,7 @@
 
 import * as registry from '../ways/registry.ts';
 import { ACCEPTED, HEAD_LENGTH, detect, hex } from './signature.ts';
-import type { Container, Finding, GateResult, MediaInput, Operation, State, Verdict, Way } from './types.ts';
+import type { Container, DeviceOutput, Finding, GateResult, MediaInput, Operation, State, Verdict, Way } from './types.ts';
 
 const STATES: readonly State[] = [
   'DETERMINISTIC_COMPLIANCE',
@@ -68,10 +68,28 @@ function checkFinding(way: Way, finding: unknown): Finding {
   if (!Array.isArray(f.evidence) || f.evidence.some((line) => typeof line !== 'string')) {
     throw new Error('a finding has no evidence list');
   }
+  if (f.requirement !== undefined && typeof f.requirement !== 'string') throw new Error('a finding has a requirement that is not text');
+  // F-0005: a deterministic state is a proof, and the finding carries what proves it.
+  if ((f.state === 'DETERMINISTIC_COMPLIANCE' || f.state === 'DETERMINISTIC_VIOLATION') && f.evidence.length === 0) {
+    throw new Error(`a finding states ${f.state} with no evidence`);
+  }
   if (f.output !== undefined) {
     if (f.state !== 'DETERMINISTIC_COMPLIANCE') throw new Error(`a finding returns an output with state ${f.state}`);
     if (!(f.output.bytes instanceof Uint8Array) || typeof f.output.mime !== 'string' || typeof f.output.note !== 'string') {
       throw new Error('a finding returns a malformed output');
+    }
+  }
+  if (f.deviceOutput !== undefined) {
+    if (f.state !== 'DETERMINISTIC_COMPLIANCE') throw new Error(`a finding returns a device output with state ${f.state}`);
+    if (f.output !== undefined) throw new Error('a finding returns an output both in memory and on the device');
+    const held = f.deviceOutput as Partial<DeviceOutput> | null;
+    if (
+      typeof held !== 'object' || held === null ||
+      typeof held.method !== 'string' || held.method.length === 0 ||
+      typeof held.args !== 'object' || held.args === null || Array.isArray(held.args) ||
+      typeof held.mime !== 'string' || typeof held.note !== 'string'
+    ) {
+      throw new Error('a finding returns a malformed device output');
     }
   }
   return f as Finding;
@@ -110,14 +128,16 @@ function settle(operation: Operation, findings: Finding[], container: Container,
   return { operation, state: 'NO_DETERMINISTIC_OUTCOME', deciding: [own], findings: [...findings, own] };
 }
 
-function invalid(operation: Operation, reason: string, head: Uint8Array): Verdict {
+function invalid(operation: Operation, reason: string, head: Uint8Array, unread = false): Verdict {
   const own: Finding = {
     way: 'gate',
     operation,
     state: 'INVALID_INPUT',
     condition: `Not a readable picture or video: ${reason}.`,
-    evidence: head.length > 0 ? [`first bytes: ${hex(head)}`] : ['length: 0 bytes'],
-    requirement: `A picture or video file in one of these containers: ${ACCEPTED}.`,
+    evidence: unread ? ['first bytes: not read'] : head.length > 0 ? [`first bytes: ${hex(head)}`] : ['length: 0 bytes'],
+    requirement: unread
+      ? 'The same file where this device can read it: copied onto the device, or chosen again. Whoever holds the file does that.'
+      : `A picture or video file in one of these containers: ${ACCEPTED}.`,
   };
   return { operation, state: 'INVALID_INPUT', deciding: [own], findings: [own] };
 }
@@ -129,15 +149,25 @@ function invalid(operation: Operation, reason: string, head: Uint8Array): Verdic
  * not read it; else NO_DETERMINISTIC_OUTCOME.
  */
 export async function gate(input: MediaInput, ways: readonly Way[] = registeredWays()): Promise<GateResult> {
-  const head = await input.read(0, HEAD_LENGTH);
-  const detection = detect(head);
+  // A file whose first bytes cannot be read is not a readable picture or video: the gate answers, it never throws.
+  let head: Uint8Array;
+  let unreadable: string | undefined;
+  try {
+    const got: unknown = await input.read(0, HEAD_LENGTH);
+    if (!(got instanceof Uint8Array)) throw new Error('reading gave no bytes');
+    head = got;
+  } catch (error) {
+    head = new Uint8Array(0);
+    unreadable = `the file could not be read (${error instanceof Error ? error.message : String(error)})`;
+  }
+  const detection = unreadable === undefined ? detect(head) : { ok: false as const, reason: unreadable };
   if (!detection.ok) {
     return {
       name: input.name,
       size: input.size,
       probed: [],
-      unfilter: invalid('unfilter', detection.reason, head),
-      unAi: invalid('un-ai', detection.reason, head),
+      unfilter: invalid('unfilter', detection.reason, head, unreadable !== undefined),
+      unAi: invalid('un-ai', detection.reason, head, unreadable !== undefined),
     };
   }
   const container = detection.container;

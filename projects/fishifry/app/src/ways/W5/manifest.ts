@@ -2,9 +2,10 @@
 // steps listed in `steps`. The order follows C2PA 14 (Validation):
 //   claim -> claim signature -> assertions (hashed URIs) -> signing credential (profile, chain, trust anchor,
 //   validity at the validation time, stapled revocation status) -> hard binding to the file (active manifest).
-// Not performed: time-stamp validation (an attached time-stamp is ignored, so validity is judged at the
-// validation time, as 14.8 prescribes for an ignored time-stamp); online revocation queries; validation of a
-// stapled OCSP response's own signature; update and compressed manifests; redaction bookkeeping.
+// Not performed: time-stamp validation (an attached time-stamp is not validated, so validity is judged at the
+// validation time, as 14.8.2 prescribes when no usable time-stamp is present); online revocation queries;
+// validation of a stapled OCSP response's own signature; update and compressed manifests; the claim-signature
+// method for ingredients with redacted assertions (such an ingredient's record is treated as not proven).
 
 import type { MediaInput } from '../../core/types.ts';
 import { isHardBinding, validateBinding } from './binding.ts';
@@ -14,6 +15,7 @@ import type { Cbor } from './cbor.ts';
 import { parseSignature, verifySignature } from './cose.ts';
 import { UUID, content, embeddedFile, resolve } from './jumbf.ts';
 import type { SuperBox } from './jumbf.ts';
+import type { Span } from './locate.ts';
 import { chainToAnchor, signerProfile } from './x509.ts';
 import type { Certificate } from './x509.ts';
 
@@ -62,6 +64,8 @@ export interface Report {
   claimVersion: number;
   actions: Action[];
   hasActions: boolean;
+  /** The one c2pa.created or c2pa.opened action, when the record has it where the specification puts it. */
+  opener: Action | undefined;
   allActionsIncluded: boolean;
   aiDisclosure: boolean;
   ingredients: Ingredient[];
@@ -71,6 +75,8 @@ export interface Options {
   anchors: readonly Certificate[];
   /** Milliseconds since 1970 at which validity periods are judged. */
   now: number;
+  /** Where `now` came from, in words, for the evidence. */
+  nowSource: string;
   /** Text naming the trust anchors in use, for the evidence. */
   anchorsName: string;
 }
@@ -98,6 +104,7 @@ export async function validateManifest(
   manifest: SuperBox,
   options: Options,
   input: MediaInput | undefined,
+  carried: readonly Span[] = [],
 ): Promise<Report> {
   const report: Report = {
     label: manifest.label,
@@ -110,6 +117,7 @@ export async function validateManifest(
     claimVersion: 0,
     actions: [],
     hasActions: false,
+    opener: undefined,
     allActionsIncluded: true,
     aiDisclosure: false,
     ingredients: [],
@@ -175,61 +183,72 @@ export async function validateManifest(
     report.steps.push(`claim signature: ${verified.detail}`);
 
     // ---- the assertions the claim lists ---------------------------------------------------------------
-    const assertionStore = manifest.children.find((c) => c.type === UUID.assertions);
-    if (!assertionStore) throw new Fail('the manifest has no assertion store');
-    const listed = new Map<SuperBox, string>();
-    let absent = 0;
-    for (const entry of declared) {
-      const ref = hashedUri(entry);
+    const assertionStores = manifest.children.filter((c) => c.type === UUID.assertions);
+    if (assertionStores.length !== 1) throw new Fail(assertionStores.length === 0 ? 'the manifest has no assertion store' : 'the manifest has more than one assertion store');
+    const assertionStore = assertionStores[0]!;
+    // 14.11.3.3: a claim that redacts one of its own assertions is rejected.
+    for (const r of list(get(claim, 'redacted_assertions'))) {
+      const url = str(r) ?? '';
+      if (!url.startsWith('self#jumbf=/c2pa/') || url.startsWith(`self#jumbf=/c2pa/${manifest.label}/`)) throw new Fail('the claim redacts one of its own assertions');
+    }
+    type Group = 'created_assertions' | 'gathered_assertions' | 'assertions';
+    const createdCount = report.claimVersion === 2 ? list(get(claim, 'created_assertions')).length : 0;
+    const listed = new Map<SuperBox, { label: string; group: Group }>();
+    for (let i = 0; i < declared.length; i++) {
+      const ref = hashedUri(declared[i]);
       if (!ref) throw new Fail('the claim lists an assertion without a URL or a hash');
       const at = resolve(store, manifest, ref.url);
-      if (!at) {
-        // In an ingredient's manifest a later manifest may have redacted an assertion; in the active one nothing may be missing.
-        if (isActive) throw new Fail(`the claim lists ${ref.url}, which is not in the manifest`);
-        absent++;
-        continue;
-      }
+      // 14.10.4.1. An assertion a later manifest redacted is absent or zeroed: W5 has no claim-signature method
+      // (14.11.3.3.1) for that case, so such an ancestor's record is not proven.
+      if (!at) throw new Fail(`the claim lists ${ref.url}, which is not in the manifest or is ambiguous${isActive ? '' : ' (removed or redacted after signing)'}`);
       if (at.manifest !== manifest || !assertionStore.children.includes(at.box)) throw new Fail(`the claim lists ${ref.url}, which lies outside this manifest's assertion store`);
       if (!(await hashMatches(ref, at.box, claimAlg))) throw new Fail(`assertion ${at.box.label} does not hash to the value the signed claim lists: it was changed after signing`);
-      listed.set(at.box, at.box.label);
+      const group: Group = report.claimVersion === 2 ? (i < createdCount ? 'created_assertions' : 'gathered_assertions') : 'assertions';
+      if (!listed.has(at.box)) listed.set(at.box, { label: at.box.label, group });
     }
     for (const box of assertionStore.children) {
       if (!listed.has(box)) throw new Fail(`assertion ${box.label} is in the manifest but not listed by the signed claim`);
     }
-    report.steps.push(`assertions: ${listed.size} listed by the claim, each hashes to the listed value${absent > 0 ? `; ${absent} listed but absent (redacted)` : ''}; none unlisted`);
+    report.steps.push(`assertions: ${listed.size} listed by the claim, each present and hashing to the listed value; none unlisted`);
 
     // ---- what the assertions say (read only now that their hashes hold) -------------------------------
     const assertion = (box: SuperBox): Cbor | undefined => {
       const c = content(box, 'cbor');
       if (!c) return undefined;
-      try { return decode(storeBytes.subarray(c.start, c.end)); } catch { return undefined; }
+      // 14.10.4.1: an assertion whose content is not well-formed CBOR rejects the claim.
+      try { return decode(storeBytes.subarray(c.start, c.end)); } catch { throw new Fail(`assertion ${box.label} is not well-formed CBOR`); }
     };
-    const embedded = async (ref: HashedUri | undefined): Promise<Embedded | undefined> => {
-      if (!ref) return undefined;
+    /** 14.10.4.3: a hashed URI inside an assertion must resolve and match; one that points outside the file is not fetched. */
+    const embedded = async (ref: HashedUri | undefined, what: string): Promise<Embedded | undefined> => {
+      if (!ref || !ref.url.startsWith('self#jumbf=')) return undefined;
       const at = resolve(store, manifest, ref.url);
-      // The hash sits in an assertion the signed claim lists, so the bytes are bound wherever in the store they lie
-      // (an ingredient thumbnail may be the ingredient's own claim thumbnail, in its own manifest).
-      if (!at || !(await hashMatches(ref, at.box, claimAlg))) return undefined;
+      if (!at) throw new Fail(`${what} points to ${ref.url}, which is not in the file`);
+      // The hash sits in an assertion the signed claim lists, so the bytes are bound wherever in the store they lie.
+      if (!(await hashMatches(ref, at.box, claimAlg))) throw new Fail(`${what} does not hash to the value the signed record lists: it was changed after signing`);
       const file = embeddedFile(storeBytes, at.box);
       return file ? { ...file, from: at.box.label } : undefined;
     };
 
     let hardBindings: { label: string; value: Cbor }[] = [];
-    let firstActions = true;
-    for (const [box, label] of listed) {
+    const firstSeen = new Set<Group>();
+    const ingredientAt = new Map<SuperBox, Ingredient>();
+    let openers = 0;
+    let opened: Cbor | undefined;
+    for (const [box, { label, group }] of listed) {
       const base = baseLabel(label);
+      const value = assertion(box);
       if (isHardBinding(label)) {
-        const value = assertion(box);
         if (value === undefined) throw new Fail(`hard binding ${label} is not readable CBOR`);
         hardBindings.push({ label, value });
       } else if (base === 'c2pa.actions' || base === 'c2pa.actions.v2') {
-        const value = assertion(box);
         const actions = get(value, 'actions');
         if (!Array.isArray(actions)) throw new Fail(`${label} has no actions list`);
+        const firstOfGroup = !firstSeen.has(group);
+        firstSeen.add(group);
         report.hasActions = true;
         if (get(value, 'allActionsIncluded') !== true) report.allActionsIncluded = false;
         const templates = list(get(value, 'templates'));
-        const read = (a: Cbor, inherited: string): void => {
+        const read = (a: Cbor, inherited: string, index: number): void => {
           const name = str(get(a, 'action')) ?? '';
           let source = str(get(a, 'digitalSourceType')) ?? '';
           let agent = get(a, 'softwareAgent');
@@ -240,21 +259,26 @@ export async function validateManifest(
             if (agent === undefined) agent = get(t, 'softwareAgent');
           }
           if (!source) source = inherited;
-          report.actions.push({ action: name, source: sourceName(source), agent: str(agent) ?? str(get(agent, 'name')) ?? '' });
-          for (const r of list(get(a, 'related'))) read(r, source);
+          const entry: Action = { action: name, source: sourceName(source), agent: str(agent) ?? str(get(agent, 'name')) ?? '' };
+          report.actions.push(entry);
+          if (name === 'c2pa.created' || name === 'c2pa.opened') {
+            // 14.10.4.2.4: only as the first element of the first actions assertion of its list.
+            if (!firstOfGroup || index !== 0) throw new Fail(`${name} is recorded somewhere other than the first place of the first actions assertion`);
+            openers++;
+            report.opener = entry;
+            if (name === 'c2pa.opened') opened = a;
+          }
+          for (const r of list(get(a, 'related'))) read(r, source, -1);
         };
-        const before = report.actions.length;
-        for (const a of actions) read(a, '');
-        if (firstActions && report.claimVersion === 2) {
-          const first = report.actions[before]?.action;
-          if (first !== 'c2pa.created' && first !== 'c2pa.opened') throw new Fail('the first recorded action is neither c2pa.created nor c2pa.opened');
-        }
-        firstActions = false;
+        actions.forEach((a, i) => read(a, '', i));
       } else if (base === 'c2pa.ingredient' || /^c2pa\.ingredient\.v\d+$/.test(base)) {
-        const value = assertion(box);
         if (!isMap(value)) throw new Fail(`${label} is not readable CBOR`);
         const relationship = str(get(value, 'relationship')) ?? '';
         if (relationship !== 'parentOf' && relationship !== 'componentOf' && relationship !== 'inputTo') throw new Fail(`${label} has no valid relationship`);
+        const own = hashedUri(get(value, 'activeManifest')) ?? hashedUri(get(value, 'c2pa_manifest'));
+        // 14.11.3.2 and 14.11.3.3.
+        if (own && get(value, 'digitalSourceType') !== undefined) throw new Fail(`${label} carries both a manifest reference and a digital source type`);
+        if (own && base === 'c2pa.ingredient.v3' && get(value, 'validationResults') === undefined) throw new Fail(`${label} names a manifest without validation results`);
         const ingredient: Ingredient = {
           label,
           relationship,
@@ -262,11 +286,10 @@ export async function validateManifest(
           format: str(get(value, 'dc:format')) ?? str(get(value, 'format')) ?? '',
           manifest: undefined,
           manifestProblem: undefined,
-          data: await embedded(hashedUri(get(value, 'data'))),
-          thumbnail: await embedded(hashedUri(get(value, 'thumbnail'))),
+          data: await embedded(hashedUri(get(value, 'data')), `the data of ${label}`),
+          thumbnail: await embedded(hashedUri(get(value, 'thumbnail')), `the thumbnail of ${label}`),
           digitalSourceType: sourceName(str(get(value, 'digitalSourceType')) ?? ''),
         };
-        const own = hashedUri(get(value, 'activeManifest')) ?? hashedUri(get(value, 'c2pa_manifest'));
         if (own) {
           const at = resolve(store, manifest, own.url);
           if (!at || at.box !== at.manifest || at.box === manifest) ingredient.manifestProblem = 'the ingredient names its own manifest, which is not in this file';
@@ -274,14 +297,28 @@ export async function validateManifest(
           else ingredient.manifest = at.box;
         }
         report.ingredients.push(ingredient);
+        ingredientAt.set(box, ingredient);
       } else if (base === 'c2pa.ai-disclosure') {
         report.aiDisclosure = true;
       }
     }
+    // 14.10.1.2 and 16.4.1.2: a standard manifest has an actions assertion, and exactly one c2pa.created or c2pa.opened.
+    if (report.claimVersion === 2 && !report.hasActions) throw new Fail('the manifest has no actions assertion');
+    if (openers > 1 || (report.claimVersion === 2 && openers !== 1)) throw new Fail(openers === 0 ? 'the record begins with neither c2pa.created nor c2pa.opened' : 'the record carries more than one c2pa.created or c2pa.opened');
     if (report.ingredients.filter((i) => i.relationship === 'parentOf').length > 1) throw new Fail('the manifest lists more than one parent ingredient');
-    if (report.actions[0]?.action === 'c2pa.opened' && !report.ingredients.some((i) => i.relationship === 'parentOf')) {
-      throw new Fail('the record says an existing asset was opened but lists no parent ingredient');
+    if (opened !== undefined) {
+      // 14.10.4.2.4: c2pa.opened names exactly one ingredient of this manifest, and its relationship is parentOf.
+      const parameters = get(opened, 'parameters');
+      const field = get(parameters, 'ingredients') ?? get(parameters, 'ingredient');
+      const refs = Array.isArray(field) ? field : field !== undefined ? [field] : [];
+      const ref = refs.length === 1 ? hashedUri(refs[0]) : undefined;
+      const at = ref ? resolve(store, manifest, ref.url) : undefined;
+      if (!ref || !at || at.manifest !== manifest || !listed.has(at.box) || !(await hashMatches(ref, at.box, claimAlg))) {
+        throw new Fail('c2pa.opened does not name exactly one ingredient of this manifest by a matching hashed reference');
+      }
+      if (ingredientAt.get(at.box)?.relationship !== 'parentOf') throw new Fail('c2pa.opened names an ingredient whose relationship is not parentOf');
     }
+    if (hardBindings.length !== 1) throw new Fail(hardBindings.length === 0 ? 'the manifest has no hard binding W5 recognises (14.10.1.2 names the kinds)' : 'the manifest has more than one hard binding');
 
     // ---- the signing credential ------------------------------------------------------------------------
     const profile = signerProfile(signer);
@@ -292,21 +329,21 @@ export async function validateManifest(
       throw new Fail(`signing credential "${signer.name}" is not trusted: ${chain.detail} (${options.anchorsName})`);
     }
     const day = new Date(options.now).toISOString().slice(0, 10);
-    report.steps.push(`signing credential: "${signer.name}" meets the C2PA certificate profile and ${chain.detail} (${options.anchorsName}); every certificate on the path is inside its validity period on ${day}`);
+    report.steps.push(`signing credential: "${signer.name}" meets the C2PA certificate profile and ${chain.detail} (${options.anchorsName}); every certificate on the path is inside its validity period on ${day}, the validation time (${options.nowSource})`);
     report.steps.push(
-      `not checked: ${signature.hasTimeStamp ? 'the attached time-stamp (ignored, so validity is judged today)' : 'no time-stamp is attached'}; ` +
+      `not checked: ${signature.hasTimeStamp ? 'the attached time-stamp (not validated, so validity is judged at the validation time, as C2PA 14.8.2 prescribes without a usable time-stamp)' : 'no time-stamp is attached, so validity is judged at the validation time (C2PA 14.8.2)'}; ` +
       `revocation online (the app makes no network call)` +
-      (signature.stapledStatus.length > 0 ? `; stapled OCSP status read as ${signature.stapledStatus.join(', ')} without validating the response's own signature` : ''),
+      (signature.stapledStatus.length > 0 ? `; stapled OCSP status read as ${signature.stapledStatus.join(', ')} without validating the response's own signature` : '') +
+      `; whether what the signer states is true: the proof is who stated it and that nothing changed since`,
     );
     report.trusted = true;
 
     // ---- the hard binding to this file ----------------------------------------------------------------
     if (isActive) {
-      if (hardBindings.length !== 1) throw new Fail(hardBindings.length === 0 ? 'the manifest has no hard binding to the file' : 'the manifest has more than one hard binding');
       const binding = hardBindings[0]!;
       let result;
       try {
-        result = await validateBinding(input, binding.label, binding.value, claimAlg);
+        result = await validateBinding(input, binding.label, binding.value, claimAlg, carried);
       } catch (error) {
         result = { ok: false, detail: `the hard binding could not be computed: ${error instanceof Error ? error.message : String(error)}` };
       }

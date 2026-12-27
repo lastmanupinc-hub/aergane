@@ -26,6 +26,8 @@
 
 * { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--ground);
@@ -43,7 +45,9 @@ main {
 h1 { font-size: 2rem; margin: 0 0 0.25rem; letter-spacing: -0.02em; }
 header p { margin: 0 0 1.5rem; color: var(--quiet); }
 
-#picker {
+/* ---------- choosing ---------- */
+
+.chooser {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -53,20 +57,37 @@ header p { margin: 0 0 1.5rem; color: var(--quiet); }
 
 .pick {
   display: block;
+  width: 100%;
   text-align: center;
   padding: 0.9rem 1rem;
+  margin: 0 0 0.6rem;
   border-radius: 0.6rem;
+  border: 1px solid var(--ink);
   background: var(--ink);
   color: var(--ground);
+  font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 
-#picker:focus-visible + .pick { outline: 2px solid var(--go); outline-offset: 2px; }
+.pick.second {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line);
+}
 
-#results { margin-top: 1.5rem; }
+.chooser:focus-visible + .pick, button:focus-visible, summary:focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
 
-.file .name { font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.hint { color: var(--quiet); font-size: 0.875rem; margin: 0.2rem 0 0; }
+
+#status { min-height: 1.5rem; margin: 1rem 0 0; color: var(--quiet); overflow-wrap: anywhere; }
+#results { margin-top: 0.5rem; }
+
+/* ---------- one answer ---------- */
+
+.name { font-size: 1rem; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.name:focus { outline: none; }
+.name:focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
 .file .detail, .working { color: var(--quiet); margin: 0 0 1rem; }
 
 .verdict {
@@ -83,18 +104,20 @@ header p { margin: 0 0 1.5rem; color: var(--quiet); }
 .verdict.NO_DETERMINISTIC_OUTCOME { border-left-color: var(--wait); }
 .verdict.INVALID_INPUT { border-left-color: var(--void); }
 
-.verdict h2 { margin: 0; font-size: 1rem; color: var(--quiet); font-weight: 600; }
+.verdict h3 { margin: 0; font-size: 1rem; color: var(--quiet); font-weight: 600; }
 .state { margin: 0.1rem 0 0; font-size: 1.35rem; font-weight: 700; }
-.state-code { margin: 0 0 0.75rem; font: 0.75rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--quiet); }
+.state-code { margin: 0 0 0.75rem; font: 0.75rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--quiet); overflow-wrap: anywhere; }
 
 .finding { border-top: 1px solid var(--line); padding-top: 0.75rem; margin-top: 0.75rem; }
-.finding p { margin: 0 0 0.4rem; overflow-wrap: anywhere; }
+.verdict > .finding:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.finding p, .ways p { margin: 0 0 0.4rem; overflow-wrap: anywhere; }
+.finding-state { font-weight: 700; }
 .way, .label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--quiet); }
 .label { margin-top: 0.6rem; }
 .evidence { margin: 0 0 0.4rem; padding-left: 1.1rem; overflow-wrap: anywhere; }
-.note { color: var(--quiet); }
+.note, .source { color: var(--quiet); }
 
-.save {
+.save, .follow, .stop {
   font: inherit;
   font-weight: 600;
   padding: 0.6rem 0.9rem;
@@ -104,8 +127,62 @@ header p { margin: 0 0 1.5rem; color: var(--quiet); }
   color: var(--go);
   cursor: pointer;
   overflow-wrap: anywhere;
+  max-width: 100%;
 }
 
-.status { color: var(--stop); }
+.stop { border-color: var(--stop); color: var(--stop); margin-top: 0.6rem; }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.action .status { color: var(--stop); margin: 0.4rem 0 0; }
+.action .status:empty { display: none; }
+
+details > summary { cursor: pointer; padding: 0.5rem 0; overflow-wrap: anywhere; }
+.more { border-top: 1px solid var(--line); margin-top: 0.75rem; }
+.more > summary, .considered > summary { color: var(--quiet); font-weight: 600; }
+
+.considered {
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.25rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.ways { list-style: none; margin: 0; padding: 0; }
+.ways li { border-top: 1px solid var(--line); padding: 0.75rem 0; }
+.ways .title { font-weight: 600; }
+
+/* ---------- a set of files ---------- */
+
+.set { margin: 0 0 1rem; }
+.set progress { display: block; width: 100%; margin: 0.6rem 0 0; }
+.tally, .counted { margin: 0.4rem 0 0; color: var(--quiet); overflow-wrap: anywhere; }
+
+.row {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.25rem 0.75rem;
+  margin: 0 0 0.6rem;
+}
+
+.row > summary .path { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.row > summary .detail { display: block; color: var(--quiet); font-size: 0.875rem; overflow-wrap: anywhere; }
+.row-body { padding: 0.5rem 0; }
+.row-body .verdict { background: var(--ground); }
+
+.chip {
+  display: inline-block;
+  margin: 0.35rem 0.35rem 0 0;
+  padding: 0.1rem 0.5rem;
+  border-radius: 1rem;
+  border: 1px solid var(--void);
+  color: var(--void);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.chip.DETERMINISTIC_COMPLIANCE { border-color: var(--go); color: var(--go); }
+.chip.DETERMINISTIC_VIOLATION { border-color: var(--stop); color: var(--stop); }
+.chip.NO_DETERMINISTIC_OUTCOME { border-color: var(--wait); color: var(--wait); }
 
 footer { margin-top: 2rem; color: var(--quiet); font-size: 0.875rem; }

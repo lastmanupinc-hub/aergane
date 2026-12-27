@@ -28,6 +28,8 @@
 	<string>fishifry records sound only when you choose to take a video to examine.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>fishifry adds a returned original to your photo library only when you choose to save it there.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>fishifry reads your photo library only to find the original the library kept for a picture or video you chose.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

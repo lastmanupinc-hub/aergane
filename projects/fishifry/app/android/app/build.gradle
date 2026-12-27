@@ -22,6 +22,15 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Device-side code of the ways is kept once, beside its iOS counterpart, in app/native/<way>/android,
+    // and compiled into the shell from there. `npx cap sync` does not rewrite this file.
+    sourceSets {
+        main {
+            java {
+                srcDir '../../native/W4/android'
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true

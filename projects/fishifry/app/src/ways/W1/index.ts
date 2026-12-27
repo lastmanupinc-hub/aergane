@@ -248,12 +248,21 @@ async function probeIos(input: MediaInput, bridge: PlatformBridge): Promise<Find
     `captured or imported, so it precedes every edit the library recorded, and with them any ${STEP[operation]} among those edits.`;
 
   if (exported.tooLarge) {
+    // The original stays on the device side; the finding carries the call that saves it (F-0009, Finding.deviceOutput).
+    const held = {
+      method: METHOD.share,
+      args: { ref, type: originalType, allowNetwork: false },
+      mime: description.resources.find((r) => r.type === originalType)?.mime || 'application/octet-stream',
+      note:
+        `The original as the Photos library stored it (resource "${originalType}"), saved by the device itself. ` +
+        'Edits made in the library are absent from it. Anything done before it entered the library is still in it.',
+    };
     return both(
       'DETERMINISTIC_COMPLIANCE',
       (operation) =>
         `${condition(operation)} It is larger than fishifry hands over in memory (${MAX_OUTPUT_BYTES} bytes), so the device saves it directly.`,
       [...base, item, kept, author, ...extras, `original: resource "${originalType}", more than ${MAX_OUTPUT_BYTES} bytes`, `to save it: ${METHOD.share}`, scope],
-    );
+    ).map((finding) => ({ ...finding, deviceOutput: { ...held, args: { ...held.args } } }));
   }
 
   let bytes: Uint8Array;

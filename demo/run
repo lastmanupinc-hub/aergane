@@ -1,0 +1,2 @@
+#!/bin/sh
+exec python3 -B /home/sprite/agent/demo/serve.py

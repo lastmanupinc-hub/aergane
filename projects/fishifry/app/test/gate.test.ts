@@ -177,3 +177,81 @@ test('the same file gives the same result twice', async () => {
   const second = await gate(fromBytes('picture.jpg', JPEG), ways);
   assert.deepEqual(first, second);
 });
+
+test('a file whose first bytes cannot be read is INVALID_INPUT for both operations; the gate does not throw and asks no way', async () => {
+  let probes = 0;
+  const counting = way('W1', async () => {
+    probes++;
+    return [];
+  });
+  const unreadable: MediaInput = {
+    name: 'gone.jpg',
+    size: 4096,
+    read: async () => {
+      throw new Error('the file is no longer there');
+    },
+  };
+  const result = await gate(unreadable, [counting]);
+  assert.equal(probes, 0);
+  assert.deepEqual(result.probed, []);
+  assert.equal(result.container, undefined);
+  for (const verdict of [result.unfilter, result.unAi]) {
+    assert.equal(verdict.state, 'INVALID_INPUT');
+    const own = verdict.deciding[0] as Finding;
+    assert.equal(own.way, 'gate');
+    assert.match(own.condition, /could not be read \(the file is no longer there\)/);
+    assert.deepEqual(own.evidence, ['first bytes: not read']);
+    assert.match(own.requirement ?? '', /Whoever holds the file/);
+    assert.equal(own.output, undefined);
+  }
+  // A read that gives something other than bytes is the same case.
+  const wrong = await gate({ name: 'odd.jpg', size: 10, read: async () => 'text' as unknown as Uint8Array }, [counting]);
+  assert.equal(wrong.unfilter.state, 'INVALID_INPUT');
+  assert.equal(wrong.unAi.state, 'INVALID_INPUT');
+  assert.equal(probes, 0);
+});
+
+test('a requirement that is not text breaks the contract and counts as a failed way', async () => {
+  const broken = { ...finding('W1', 'unfilter', 'NO_DETERMINISTIC_OUTCOME'), requirement: { who: 'someone' } as unknown as string };
+  const result = await gate(fromBytes('picture.jpg', JPEG), [way('W1', [broken])]);
+  assert.equal(result.unfilter.state, 'NO_DETERMINISTIC_OUTCOME');
+  const failure = result.unfilter.deciding[0] as Finding;
+  assert.match(failure.condition, /Way W1 failed/);
+  assert.equal(typeof failure.requirement, 'string');
+});
+
+test('a way that throws something that is not an Error, or never returns a list, is a failed way and nothing more', async () => {
+  const ways = [
+    way('W1', async () => {
+      throw 'a bare string';
+    }),
+    way('W2', (async () => undefined) as unknown as (input: MediaInput) => Promise<Finding[]>),
+    way('W4', (() => {
+      throw new RangeError('thrown before any promise');
+    }) as unknown as (input: MediaInput) => Promise<Finding[]>),
+  ];
+  const result = await gate(fromBytes('picture.jpg', JPEG), ways);
+  for (const verdict of [result.unfilter, result.unAi]) {
+    assert.equal(verdict.state, 'NO_DETERMINISTIC_OUTCOME');
+    assert.deepEqual(verdict.deciding.map((f) => f.way), ['W1', 'W2', 'W4']);
+    for (const failure of verdict.deciding) {
+      assert.match(failure.condition, /failed while reading the file/);
+      assert.equal(failure.output, undefined);
+    }
+  }
+});
+
+test('a deterministic state with no evidence is not a proof: it counts as a failed way and returns nothing', async () => {
+  const output = { bytes: Uint8Array.from([1]), mime: 'image/jpeg', note: 'n' };
+  for (const state of ['DETERMINISTIC_COMPLIANCE', 'DETERMINISTIC_VIOLATION'] as const) {
+    const bare = finding('W1', 'unfilter', state, { evidence: [], ...(state === 'DETERMINISTIC_COMPLIANCE' ? { output } : {}) });
+    const result = await gate(fromBytes('picture.jpg', JPEG), [way('W1', [bare])]);
+    assert.equal(result.unfilter.state, 'NO_DETERMINISTIC_OUTCOME', state);
+    assert.match((result.unfilter.deciding[0] as Finding).condition, /Way W1 failed while reading the file: a finding states DETERMINISTIC_\w+ with no evidence/);
+    assert.equal(result.unfilter.findings.some((f) => f.output !== undefined), false);
+  }
+  // A refusal may come without evidence; it claims no proof.
+  const refusal = await gate(fromBytes('picture.jpg', JPEG), [way('W1', [finding('W1', 'unfilter', 'NO_DETERMINISTIC_OUTCOME', { evidence: [] })])]);
+  assert.equal(refusal.unfilter.deciding[0]?.way, 'W1');
+  assert.equal(refusal.unfilter.deciding[0]?.condition, 'W1 says NO_DETERMINISTIC_OUTCOME');
+});

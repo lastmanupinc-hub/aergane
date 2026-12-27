@@ -14,6 +14,18 @@ export interface Output {
   note: string;
 }
 
+/**
+ * A returned original that stays on the device side: too large to hand over in memory, so the device saves it itself
+ * (F-0009). `method` is called with `args` on the PlatformBridge the input carried; it opens the system's own save
+ * or share sheet. The bytes never pass through the page.
+ */
+export interface DeviceOutput {
+  method: string;
+  args: Record<string, unknown>;
+  mime: string;
+  note: string;
+}
+
 export interface Finding {
   /** 'W1' ... for a way; 'gate' for a finding the gate itself writes. */
   way: string;
@@ -27,6 +39,8 @@ export interface Finding {
   requirement?: string;
   /** Only with DETERMINISTIC_COMPLIANCE. */
   output?: Output;
+  /** Only with DETERMINISTIC_COMPLIANCE, and never beside `output`: the same original, held by the device. */
+  deviceOutput?: DeviceOutput;
 }
 
 export interface Way {

@@ -88,7 +88,9 @@ export function parseStore(b: Uint8Array): SuperBox {
 }
 
 export function child(parent: SuperBox, label: string): SuperBox | undefined {
-  return parent.children.find((c) => c.label === label);
+  // C2PA 9.4.1: a label carried by more than one child box is ambiguous, and the reference is unresolved.
+  const found = parent.children.filter((c) => c.label === label);
+  return found.length === 1 ? found[0] : undefined;
 }
 
 /**
