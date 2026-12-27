@@ -38,7 +38,7 @@
 - `Finding.method.weights` holds one SHA-256 (the flow predictor's). The classifier's and the detector's are in `evidence`.
 
 ## Open (what a later step takes)
-- Not run in a browser or a web view: the same way under Chromium with the page's content policy (Playwright is at `~/toolchains/playwright`), with the browser's own decode feeding `input.pixels`. Node proves the arithmetic and the runtime, not the loading by address or the policy.
+- Run in a browser under the page's content policy, with the browser's own decode: done, F-0004.
 - Not run on a phone (none in reach, no emulator: F-0011): time, the 400 MB a model needs while it runs, and the same bytes on a phone against the Sprite. On iOS 16.0 to 16.3 the way answers that the engine lacks SIMD.
 - Video: `input.pixels` is absent for a video, and the way says so. Missing: a frame source (decoded frames in order as rasters) and a writer for the reversed frames; at about 10 s a frame on this host a video is minutes of work a second.
 - Size: 16-bit or 8-bit weights would halve or quarter the models and change the arithmetic; not measured.

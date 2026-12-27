@@ -298,6 +298,28 @@ function start(): void {
     captureButton.hidden = false;
     captureButton.addEventListener('click', () => void answerFromCamera());
   }
+
+  // The licences of the models the build carries (build.mjs puts the element there when it copies them). The text
+  // is one of the app's own files, read when the person first opens it.
+  const licences = document.getElementById('licences') as HTMLDetailsElement | null;
+  const licenceText = licences?.querySelector('pre');
+  const licenceFile = licences?.dataset.from;
+  if (licences && licenceText && licenceFile) {
+    let asked = false;
+    licences.addEventListener('toggle', () => {
+      if (!licences.open || asked) return;
+      asked = true;
+      fetch(new URL(licenceFile, document.baseURI).href)
+        .then((response) => (response.ok ? response.text() : Promise.reject(new Error(`HTTP ${response.status}`))))
+        .then((text) => {
+          licenceText.textContent = text;
+        })
+        .catch((error: unknown) => {
+          asked = false;
+          licenceText.textContent = `The licences could not be read: ${messageOf(error)}`;
+        });
+    });
+  }
 }
 
 if (document.readyState === 'loading') {

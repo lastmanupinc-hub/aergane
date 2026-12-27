@@ -22,14 +22,15 @@
 - After step 3: see F-0003-screen.md.
 - After step 4: see F-0004-considered.md.
 - After step 5: see F-0005-texts.md.
+- After step 6: see F-0006-w8-registered.md.
 
 ## Not yet done (in order)
 4. Done in step 2: `input.pixels` (F-0002-pixels.md).
 5. Done in step 3: the screen (F-0003-screen.md). The element builders are now in `src/ui/render.ts`.
 6. Done in step 4: the considered record knows W7 to W10 (F-0004-considered.md).
 7. Done in step 5: the texts say the corrected goal (F-0005-texts.md).
-7b. When W8 is registered: the page's content policy gains `'wasm-unsafe-eval'` in `script-src` and `connect-src 'self'` (W8's F-0002-runtime.md; F-0004-considered.md).
-8. Then: typecheck, test, build, the end-to-end runs (`test/e2e/run.mjs`, `test/e2e/pixels.mjs` and `test/e2e/screen.mjs`, each with `--playwright ~/toolchains/playwright`; `facts/tandem/integration/log.md`), `projects/fishifry/build-android`, and the registry lines for W7 to W10 as their folders appear.
+7b. Done in step 6: W8 registered, the content policy, the build's `dist/w8/`, the licences line (F-0006-w8-registered.md).
+8. Then, in the order of F-0006's "Open": a fixture W8 reverses in `test/e2e/run.mjs`; W7's registry line when its tests pass (W9, W10 as their folders appear); the final runs: typecheck, `npm test`, build, the three browser runs (`test/e2e/run.mjs`, `pixels.mjs`, `screen.mjs`, each with `--playwright ~/toolchains/playwright`), and `FISHIFRY_W8_REQUIRED=1 projects/fishifry/build-android`.
 
 ## The check while neighbours write
-W7 and W8 are being written in the same tree. A check of this door leaves out type errors and tests under `src/ways/W7..W10` and `test/W7.*..W10.*` until the final run, which takes everything.
+W7 and W8 are being written in the same tree. A check of this door leaves out type errors and tests under `src/ways/W7`, `W9`, `W10` and `test/W7.*`, `W9.*`, `W10.*` until the final run, which takes everything. W8 is registered (step 6), so its files and tests are in every check, with `FISHIFRY_W8_REQUIRED=1`.

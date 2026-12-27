@@ -10,8 +10,9 @@
 //
 // Checked: the visible verdict for each operation and file, the status line, where the focus goes, the ways
 // considered, the bytes of every returned original as downloaded, that nothing but the page's own origin was
-// asked for anything (the page is put offline once it has loaded), that the content policy refuses inline script
-// and every connection, and that the console stayed free of errors. --shots receives a picture of every step at
+// asked for anything (every other address is cut off once the page has loaded), that the content policy refuses
+// inline script, code from text and every connection but to the page's own origin, and that the console stayed free
+// of errors. When the build carries way W8's models (dist/w8/), the page reads them from its own origin and W8 runs. --shots receives a picture of every step at
 // both viewports; --demo receives the phone ones as web-*.png.
 //
 // Exit code 0 when every check held, 1 otherwise. No server and no browser is left running.
@@ -27,6 +28,7 @@ import { inflateSync } from 'node:zlib';
 import {
   DNG_COLOUR, DNG_HEIGHT, DNG_WIDTH, EMBEDDED_ORIGINAL, EXPORT_EARLIER, EXPORT_EDITED, EXPORT_FOLDER, SINGLE, hugeMp4,
 } from './fixtures.ts';
+import { encodePng } from '../../src/core/png.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -137,7 +139,7 @@ function unpng(png) {
 
 // ---------- the server: the files of dist, read once, served from memory ----------
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
 
 async function filesOf(dir, below = '') {
   const out = new Map();
@@ -154,6 +156,9 @@ if (!files.has('/index.html') || !files.has('/app.js')) {
   console.error(`${distDir} holds no built page (index.html and app.js). Build first: npm run build.`);
   process.exit(2);
 }
+/** Way W8's models and runtime, when the build carries them (build.mjs): the only other files the page may ask for. */
+const W8_FILES = [...files.keys()].filter((path) => path.startsWith('/w8/')).sort();
+const PAGE_FILES = ['/', '/app.js', '/style.css'];
 const served = [];
 const server = createServer((request, response) => {
   const path = (request.url ?? '/').split('?')[0];
@@ -305,7 +310,15 @@ async function runViewport(browser, viewport, exportRoot, longVideo) {
     same('title', await page.title(), 'fishifry');
     same('one h1', await page.locator('h1').allTextContents(), ['fishifry']);
     const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
-    check('the content policy allows no inline script or style, no eval, and no connection', !!policy && !/unsafe|https?:|\*|blob:/.test(policy) && /default-src 'none'/.test(policy) && /connect-src 'none'/.test(policy), policy ?? 'none');
+    check('the content policy allows no inline script or style, no code from text, and no connection but to the app\'s own files', !!policy && !/'unsafe-inline'|'unsafe-eval'|'unsafe-hashes'|https?:|\*|blob:/.test(policy) && /default-src 'none'/.test(policy) && /script-src 'self' 'wasm-unsafe-eval';/.test(policy) && /connect-src 'self';/.test(policy), policy ?? 'none');
+    if (W8_FILES.includes('/w8/LICENSES.txt')) {
+      await page.locator('#licences > summary').click();
+      await page.locator('#licences pre').filter({ hasText: 'Apache License' }).waitFor();
+      check('the licences of the models in the build can be read on the screen', true);
+      await page.locator('#licences > summary').click();
+    } else {
+      same('no models in this build: no licences line', await page.locator('#licences').count(), 0);
+    }
     same('status line is a polite live region', await page.locator('#status').evaluate((node) => [node.getAttribute('role'), node.getAttribute('aria-live'), node.textContent]), ['status', 'polite', '']);
     same('no device: library and capture are not offered', [await page.locator('#library').isVisible(), await page.locator('#capture').isVisible()], [false, false]);
     same('the three choices are offered', await page.locator('.choices label.pick:visible').allTextContents(), ['Choose a picture or video', 'Choose a folder of your own export', 'Choose several files together']);
@@ -313,8 +326,9 @@ async function runViewport(browser, viewport, exportRoot, longVideo) {
     check('the stylesheet is applied', await page.locator('.pick').first().evaluate((node) => getComputedStyle(node).textAlign === 'center'));
     await shoot(page, viewport, 'start');
 
-    // From here on the browser is offline: whatever the page answers, it answers from this device.
-    await context.setOffline(true);
+    // From here on nothing but the page's own origin can be reached (in the app that origin is the app's own
+    // files): whatever the page answers, it answers from this device. Way W8 reads its models from there.
+    await context.route((url) => /^(https?|wss?):$/.test(url.protocol) && url.origin !== origin, (route) => route.abort());
 
     // One file at a time, through the first file input.
     for (const [name, expected] of Object.entries(EXPECTED)) {
@@ -434,11 +448,32 @@ async function runViewport(browser, viewport, exportRoot, longVideo) {
     await page.waitForFunction(() => document.getElementById('status')?.textContent === 'No files were chosen.');
     same('nothing chosen: the screen is empty and at rest', [await page.locator('#results > *').count(), await page.locator('#results').getAttribute('aria-busy')], [0, 'false']);
 
+    // Way W8 in the page, with the models the build carries: a picture the engine decodes and that holds no face.
+    // The runtime is imported and the face detector run from the app's own files, under the page's content policy;
+    // with no face there is no edit to name, so nothing is returned and the picture is not "improved".
+    if (W8_FILES.length > 0) {
+      const side = 96;
+      const samples = new Uint8Array(side * side * 3);
+      for (let y = 0; y < side; y += 1) {
+        for (let x = 0; x < side; x += 1) samples.set([Math.floor((x * 255) / (side - 1)), Math.floor((y * 255) / (side - 1)), 128], 3 * (y * side + x));
+      }
+      await page.locator('#picker').setInputFiles({ name: 'scene.png', mimeType: 'image/png', buffer: Buffer.from(encodePng(side, side, samples, { channels: 3 })) });
+      const section = page.locator('#results > section.answer');
+      await section.locator('h2', { hasText: 'scene.png' }).waitFor({ timeout: 120_000 });
+      const answer = await readAnswer(section);
+      same('scene.png: Unfilter state', answer.cards[0]?.state, N);
+      same('scene.png: Un-AI state', answer.cards[1]?.state, N);
+      const spoken = (answer.cards[0]?.deciding ?? []).find((block) => block.way === 'W8');
+      check('scene.png: way W8 looked at the picture and says it found no face', !!spoken && /face/i.test(spoken.condition) && !/does not carry|could not be loaded|SHA-256/.test(spoken.condition), spoken ? spoken.condition : 'W8 has no finding under Unfilter');
+      check('scene.png: way W8 offers nothing to save', !!spoken && spoken.save === '');
+      same('scene.png: way W8 stands as answered', answer.ways.find((way) => way.way === 'W8')?.standing, 'answered');
+      await shoot(page, viewport, 'learned-reversal-no-face');
+    }
+
     // The content policy is in force, shown on the running page: inline script does not run, an inline style
-    // is not applied, and no connection is made, to this origin or any other. (The refusals are logged by the
+    // is not applied, code is not made from text, and no connection is made but to this origin. (The refusals are logged by the
     // browser as console errors; they are expected here and here only.)
     const quiet = trouble.length;
-    await context.setOffline(false);
     const refused = await page.evaluate(async (own) => {
       const seen = [];
       document.addEventListener('securitypolicyviolation', (event) => seen.push(event.effectiveDirective));
@@ -467,14 +502,17 @@ async function runViewport(browser, viewport, exportRoot, longVideo) {
     }, origin);
     same('policy: inline script does not run', refused.inlineRan, false);
     same('policy: an inline style is not applied', refused.position, 'static');
-    same('policy: no connection, to the page\'s own origin or another', refused.fetched, ['refused', 'refused']);
+    same('policy: a connection to the page\'s own origin only', refused.fetched, ['answered', 'refused']);
     same('policy: no code from text', refused.evaluated, 'refused');
     same('policy: the refusals the browser reported', refused.seen, ['connect-src', 'script-src', 'script-src-elem', 'style-src-attr']);
     trouble.length = quiet;
 
     const foreign = asked.filter((url) => !url.startsWith(`${origin}/`) && !url.startsWith(`blob:${origin}/`) && !url.startsWith('data:'));
     same('no request left the page\'s own origin', foreign, []);
-    same('what the page asked its own origin for', [...new Set(asked.filter((url) => url.startsWith(`${origin}/`)).map((url) => url.slice(origin.length)))].sort(), ['/', '/app.js', '/style.css']);
+    const own = [...new Set(asked.filter((url) => url.startsWith(`${origin}/`)).map((url) => url.slice(origin.length)))].sort();
+    same('what the page asked its own origin for, besides way W8\'s files', own.filter((path) => !W8_FILES.includes(path)), PAGE_FILES);
+    // With the models in the build, W8 really ran: its runtime and the face detector were read from the app's own files.
+    if (W8_FILES.length > 0) for (const file of ['/w8/ort.wasm.min.mjs', '/w8/ort-wasm-simd-threaded.wasm', '/w8/yunet.onnx']) check(`way W8 read ${file}`, own.includes(file), own.join(' '));
     same('console errors, warnings and page errors', trouble, []);
   } catch (error) {
     check('the run went through', false, error instanceof Error ? error.message.split('\n')[0] : String(error));
@@ -518,7 +556,7 @@ try {
   if (VIEWPORTS[0].developed && VIEWPORTS[1].developed) {
     sameBytes('the developed picture is the same bytes at both viewports', VIEWPORTS[0].developed, VIEWPORTS[1].developed);
   }
-  same('what the server was asked for, in all', [...new Set(served)].sort(), ['GET / 200', 'GET /app.js 200', 'GET /style.css 200']);
+  same('what the server was asked for, in all, besides way W8\'s files', [...new Set(served)].filter((line) => !W8_FILES.some((path) => line === `GET ${path} 200`)).sort(), ['GET / 200', 'GET /app.js 200', 'GET /style.css 200']);
 } catch (error) {
   where = 'run';
   check('the run started', false, error instanceof Error ? error.message : String(error));

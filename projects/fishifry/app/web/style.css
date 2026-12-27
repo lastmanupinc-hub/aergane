@@ -196,3 +196,4 @@ details > summary { cursor: pointer; padding: 0.5rem 0; overflow-wrap: anywhere;
 .chip.NO_DETERMINISTIC_OUTCOME { border-color: var(--wait); color: var(--wait); }
 
 footer { margin-top: 2rem; color: var(--quiet); font-size: 0.875rem; }
+footer pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }

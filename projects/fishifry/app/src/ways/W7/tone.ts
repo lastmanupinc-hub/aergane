@@ -31,8 +31,8 @@ export const MIN_LEVELS = 32;
 export const MIN_GAPS = 8;
 /** Of the levels the map can produce between the lowest and highest used, at least 3 in 4 are used. Otherwise a sparse set of levels would fit some map. */
 export const MIN_COVER = { used: 3, of: 4 } as const;
-/** No look stretches a photo more than fourfold; 6 bits brought to 8 (gain 255/63 = 4.05) or fewer is storage, not an edit. */
-export const MAX_GAIN = 4;
+/** No look stretches a photo fourfold; 6 bits brought to 8 (gain 4, or 255/63 = 4.05) or fewer is storage, not an edit. */
+export const MAX_GAIN = 3.9;
 /** A picture of 256 colours or fewer came through a palette (raster.ts). */
 export const PALETTE = 256;
 /** How many earlier levels may be missing between two used levels while the line is followed. */
@@ -43,8 +43,17 @@ const LOWEST_GAIN = 0.5;
 const MIN_WIDTH = 1e-9;
 /** The offset is read against these levels in turn: the middle level as 128, as 127.5, and 0 (a plain gain). */
 const PIVOTS = [128, 127.5, 0] as const;
-/** The gain that brings video levels 16 to 235 to 0 to 255. Storage, not an edit (see `linear`). */
-const STUDIO_GAIN = 255 / 219;
+/**
+ * Maps that are storage, not a look somebody chose; each leaves the very pattern of a stretch, and undoing it would
+ * return a washed-out or darkened picture. [gain, offset]: a video frame stored at levels 16 to 235 and brought to
+ * 0 to 255 by its player; 7 bits brought to 8 by a shift; 7 bits brought to 8 by scaling.
+ * A real contrast of exactly x2 cannot be told from the second and is not found either.
+ */
+const STORAGE: readonly (readonly [number, number])[] = [
+  [255 / 219, (-16 * 255) / 219],
+  [2, 0],
+  [255 / 127, 0],
+];
 /**
  * Editors differ in how they round a value that lies halfway between two levels, and many compute in 32-bit floats.
  * A value within this distance of halfway may have become either level, so both count as levels the map can produce.
@@ -357,9 +366,9 @@ function linear(channel: Channel, hist: Uint32Array): ChannelTone | undefined {
   // Levels left out between the lowest and highest used: none to speak of means no stretch.
   if (levels[count - 1]! - levels[0]! - (last - first) < MIN_GAPS) return undefined;
 
-  // A video frame stored at levels 16 to 235 and brought to 0 to 255 by its player shows this very pattern. That is
-  // how the frame was stored, not a look somebody chose, and undoing it would return a washed-out frame.
-  if (lo < STUDIO_GAIN && STUDIO_GAIN < hi && statsOf(linearMap(STUDIO_GAIN, -16 * STUDIO_GAIN), hist) !== undefined) return undefined;
+  for (const [stored, offset] of STORAGE) {
+    if (lo < stored && stored < hi && statsOf(linearMap(stored, offset), hist) !== undefined) return undefined;
+  }
 
   const gain = (lo + hi) / 2;
   let shiftLow = -Infinity;
@@ -546,9 +555,17 @@ function measureOf(tone: ChannelTone): string {
   return (
     `${name}: all ${tone.samples} samples lie on levels this map can produce; from level ${tone.low} to ${tone.high} it can produce ` +
     `${tone.producible} levels, ${tone.used} are used, and the ${tone.gaps} it cannot produce are all empty ` +
-    `(by accident in an unedited picture: about (${tone.producible}/${tone.producible + tone.gaps})^${tone.samples}, were its samples independent); ${lost}.`
+    `(by accident in an unedited picture: about (${tone.producible}/${tone.producible + tone.gaps})^${tone.samples}, were its samples independent and spread evenly over those levels); ${lost}.`
   );
 }
+
+/**
+ * The limit of the principle, said in every finding. It reads a photograph: a picture that somebody drew or a
+ * program rendered with fewer steps than levels (a gradient of 100 steps from 0 to 255) has the levels of a stretch
+ * and no edit behind them, and no arithmetic on the samples tells the two apart (test/W7.tone.test.ts).
+ */
+export const DRAWN =
+  'This reads a photograph: a drawn or rendered picture with fewer steps than levels (a gradient, a chart) shows the same levels with no edit behind them.';
 
 /** The edits a set of channel findings names: one for each different map, with the channels it was found in. */
 export function toneEdits(channels: readonly ChannelTone[]): EditFound[] {
@@ -564,6 +581,7 @@ export function toneEdits(channels: readonly ChannelTone[]): EditFound[] {
       measure: [
         ...same.map(measureOf),
         same[0]!.caveat,
+        DRAWN,
         'The samples do not say which software applied it.',
       ].join(' '),
     });

@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
@@ -23,7 +23,10 @@ import { meanSquaredError } from '../src/ways/W8/math.ts';
 import { MODELS, openModels } from '../src/ways/W8/models.ts';
 import type { Assets } from '../src/ways/W8/models.ts';
 
-const dir = process.env.FISHIFRY_W8_ASSETS ?? join(homedir(), 'toolchains', 'w8-assets');
+// FISHIFRY_W8_ASSETS names the folder fetch-w8 made (it holds app/ and test/). build.mjs gives the same name to the
+// app/ folder inside it, so that is read as its parent.
+const named = process.env.FISHIFRY_W8_ASSETS ?? join(homedir(), 'toolchains', 'w8-assets');
+const dir = basename(named) === 'app' && existsSync(join(named, MODELS.local.file)) ? dirname(named) : named;
 const present = existsSync(join(dir, 'app', MODELS.local.file)) && existsSync(join(dir, 'test', 'modified.rgba'));
 if (!present && process.env.FISHIFRY_W8_REQUIRED === '1') throw new Error(`W8's models are not in ${dir}: run projects/fishifry/fetch-w8`);
 const skip = present ? false : `W8's models are not in ${dir}; run projects/fishifry/fetch-w8`;

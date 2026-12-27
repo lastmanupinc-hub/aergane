@@ -11,7 +11,8 @@
 #       yunet.onnx                        YuNet face detector (Shiqi Yu; MIT)
 #       ort.wasm.min.mjs, ort-wasm-simd-threaded.mjs, ort-wasm-simd-threaded.wasm   onnxruntime-web (Microsoft; MIT)
 #       LICENSES.txt, manifest.json
-#   <toolchains>/w8-assets/test/   the pair the tests measure on (FALdetector's own examples), decoded to RGBA
+#   <toolchains>/w8-assets/test/   the pair the tests measure on (FALdetector's own examples): the two JPEG files as
+#                                  fetched (the browser run decodes them itself) and each decoded to RGBA
 #
 # The conversion from the authors' PyTorch checkpoints to ONNX runs here (torch, CPU). The checkpoints are in
 # PyTorch's old pickle format, which torch reads only with weights_only=False; that executes what the pickle names.
@@ -122,6 +123,7 @@ cp "$STAGE/ort/package/dist/"* "$STAGE/app/"
 rm -rf "$STAGE/ort"
 
 say "decoding the test pair"
+cp "$DL/fal-examples/original.jpg" "$DL/fal-examples/modified.jpg" "$STAGE/test/"
 "$VENV/bin/python" -I - "$DL/fal-examples" "$STAGE/test" <<'PY'
 import struct, sys
 from PIL import Image

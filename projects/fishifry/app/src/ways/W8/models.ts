@@ -102,7 +102,26 @@ export async function sha256(bytes: Uint8Array): Promise<string> {
 }
 
 const BUILD_STEP =
-  'A build that carries the files: run projects/fishifry/fetch-w8 and copy its app folder to dist/w8/ (the builder of this app).';
+  'A build that carries the files: run projects/fishifry/fetch-w8 and copy its app folder to dist/w8/, ' +
+  "under a content policy that lets the page fetch its own files (connect-src 'self'). The builder of this app.";
+const POLICY_STEP =
+  "The app's content policy with 'wasm-unsafe-eval' in script-src, which lets the page compile WebAssembly from its own files. The builder of this app.";
+
+/**
+ * Why this page may not compile WebAssembly; undefined when it may. A content policy without 'wasm-unsafe-eval'
+ * refuses every compilation, and the runtime would fail later in words that name no cause. Compiling the SIMD probe
+ * (31 bytes) asks the question first.
+ */
+export function compileFault(scope: unknown = globalThis): Unavailable | undefined {
+  const wasm = (scope as { WebAssembly?: { Module?: new (bytes: Uint8Array) => unknown } }).WebAssembly;
+  if (!wasm || typeof wasm.Module !== 'function') return undefined;
+  try {
+    new wasm.Module(SIMD_PROBE);
+    return undefined;
+  } catch (error) {
+    return new Unavailable(`this page may not compile WebAssembly (${error instanceof Error ? error.message : String(error)})`, POLICY_STEP);
+  }
+}
 
 /** One file's bytes, refused unless they are the file named. */
 async function checked(assets: Assets, identity: FileIdentity): Promise<Uint8Array> {
@@ -139,7 +158,7 @@ export const SESSION = { executionProviders: ['wasm'], graphOptimizationLevel: '
 
 /** Opens the runtime: checks the engine, hashes the runtime's files, imports it, and fixes its flags. */
 export async function openModels(assets: Assets, scope: unknown = globalThis): Promise<Models> {
-  const fault = engineFault(scope);
+  const fault = engineFault(scope) ?? compileFault(scope);
   if (fault) throw fault;
   for (const identity of RUNTIME.files) await checked(assets, identity);
   let ort: Ort;

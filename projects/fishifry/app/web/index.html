@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
   <title>fishifry</title>
   <link rel="icon" href="data:,">
@@ -37,6 +37,7 @@
 
     <footer>
       <p>Everything happens on this device. Nothing is uploaded.</p>
+      <!-- licences: build.mjs puts the licences of the models here when the build carries them (dist/w8/) -->
     </footer>
   </main>
   <script src="app.js"></script>
