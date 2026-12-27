@@ -1,0 +1,65 @@
+name: android
+
+# Tests the core, builds the web core and the debug-installable Android package.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'projects/fishifry/app/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: projects/fishifry/app
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Install pinned dependencies
+        run: npm ci
+      - name: Test the core
+        run: npm test
+      - name: Type-check
+        run: npm run typecheck
+      - name: Build the web core
+        run: npm run build
+      - name: Copy the web core into the Android shell
+        run: npx cap sync android
+      - name: Build the debug APK
+        working-directory: projects/fishifry/app/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          java -version
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+      - name: Describe the package
+        working-directory: projects/fishifry/app/android
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$apk"
+          sha256sum "$apk"
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/aapt2"
+          "$aapt2" dump badging "$apk" | grep -E "^(package|application-label:|sdkVersion|targetSdkVersion)"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fishifry-android-debug-apk
+          path: projects/fishifry/app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fishifry-web
+          path: projects/fishifry/app/dist
+          if-no-files-found: error

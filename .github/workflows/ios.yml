@@ -1,0 +1,99 @@
+name: ios
+
+# Builds the iOS app. Started by hand only: macOS minutes count tenfold on a private repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: projects/fishifry/app
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Install pinned dependencies
+        run: npm ci
+      - name: Build the web core
+        run: npm run build
+      - name: Copy the web core into the iOS shell
+        run: npx cap sync ios
+      - name: Toolchain and project
+        run: |
+          xcodebuild -version
+          xcodebuild -list -project ios/App/App.xcodeproj
+          cat ios/App/CapApp-SPM/Package.swift
+      - name: Build for the iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/simulator.log" 2>&1 || {
+              grep -nE "error:|fatal error|BUILD FAILED|The following build commands failed" -A 8 "$RUNNER_TEMP/simulator.log" | tail -n 200
+              tail -n 40 "$RUNNER_TEMP/simulator.log"
+              exit 1
+            }
+          tail -n 5 "$RUNNER_TEMP/simulator.log"
+      - name: Describe and pack the simulator app
+        run: |
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' -c 'Print :CFBundleIdentifier' -c 'Print :MinimumOSVersion' "$app/Info.plist"
+          ls "$app/public"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/fishifry-ios-simulator.app.zip"
+          ls -l "$RUNNER_TEMP/fishifry-ios-simulator.app.zip"
+          shasum -a 256 "$RUNNER_TEMP/fishifry-ios-simulator.app.zip"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fishifry-ios-simulator-app
+          path: ${{ runner.temp }}/fishifry-ios-simulator.app.zip
+          if-no-files-found: error
+      - name: Archive for a device without signing
+        id: archive
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            -archivePath "$RUNNER_TEMP/fishifry.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > "$RUNNER_TEMP/archive.log" 2>&1 || {
+              grep -nE "error:|fatal error|ARCHIVE FAILED|The following build commands failed" -A 8 "$RUNNER_TEMP/archive.log" | tail -n 200
+              tail -n 40 "$RUNNER_TEMP/archive.log"
+              exit 1
+            }
+          tail -n 5 "$RUNNER_TEMP/archive.log"
+          ls "$RUNNER_TEMP/fishifry.xcarchive/Products/Applications"
+          ditto -c -k --keepParent "$RUNNER_TEMP/fishifry.xcarchive" "$RUNNER_TEMP/fishifry-ios-unsigned.xcarchive.zip"
+          ls -l "$RUNNER_TEMP/fishifry-ios-unsigned.xcarchive.zip"
+          shasum -a 256 "$RUNNER_TEMP/fishifry-ios-unsigned.xcarchive.zip"
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.archive.outcome == 'success'
+        with:
+          name: fishifry-ios-unsigned-xcarchive
+          path: ${{ runner.temp }}/fishifry-ios-unsigned.xcarchive.zip
+          if-no-files-found: error
+      - name: Unsigned device archive outcome
+        run: |
+          echo "unsigned device archive: ${{ steps.archive.outcome }}"

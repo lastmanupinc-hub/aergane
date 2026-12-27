@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Publishes the app, and only the app, to the public repository (remote `public`):
+# .github/, .gitignore and projects/fishifry/app/ as they are in the home's HEAD.
+# The home itself (core/, memory/, facts) stays in the private repository until the owner sends the entry.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+src=$(git rev-parse HEAD)
+tmp=$(mktemp -u)
+trap 'rm -f "$tmp"' EXIT
+GIT_INDEX_FILE="$tmp" git read-tree --empty
+git ls-tree -r -z "$src" -- .github .gitignore projects/fishifry/app | GIT_INDEX_FILE="$tmp" git update-index -z --index-info
+tree=$(GIT_INDEX_FILE="$tmp" git write-tree)
+parent=$(git rev-parse -q --verify refs/heads/app || true)
+if [ -n "$parent" ] && [ "$(git rev-parse "$parent^{tree}")" = "$tree" ]; then
+  echo "app: unchanged at $(git rev-parse --short "$parent")"
+else
+  msg="fishifry app at home commit ${src:0:7}
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>"
+  if [ -n "$parent" ]; then c=$(git commit-tree "$tree" -p "$parent" -m "$msg"); else c=$(git commit-tree "$tree" -m "$msg"); fi
+  git update-ref refs/heads/app "$c"
+  echo "app: $(git rev-parse --short "$c")"
+fi
+git push public app:main

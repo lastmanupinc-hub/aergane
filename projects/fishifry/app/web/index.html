@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:">
+  <meta name="color-scheme" content="light dark">
+  <title>fishifry</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>fishifry</h1>
+      <p>Unfilters and un-AI's pictures and videos. It returns the earlier file only when that can be proved, and says so when it cannot.</p>
+    </header>
+
+    <input id="picker" type="file" accept="image/*,video/*">
+    <label class="pick" for="picker">Choose a picture or video</label>
+
+    <div id="results" aria-live="polite"></div>
+
+    <footer>
+      <p>Everything happens on this device. Nothing is uploaded.</p>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

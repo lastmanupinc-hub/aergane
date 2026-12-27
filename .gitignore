@@ -1,0 +1,16 @@
+# dependencies and build output
+node_modules/
+dist/
+build/
+.gradle/
+DerivedData/
+*.apk
+*.aab
+*.ipa
+*.xcarchive
+local.properties
+
+# editor and system files
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,178 @@
+// The gate. It answers each (file, operation) with exactly one of four states (F-0005).
+
+import * as registry from '../ways/registry.ts';
+import { ACCEPTED, HEAD_LENGTH, detect, hex } from './signature.ts';
+import type { Container, Finding, GateResult, MediaInput, Operation, State, Verdict, Way } from './types.ts';
+
+const STATES: readonly State[] = [
+  'DETERMINISTIC_COMPLIANCE',
+  'DETERMINISTIC_VIOLATION',
+  'NO_DETERMINISTIC_OUTCOME',
+  'INVALID_INPUT',
+];
+const OPERATIONS: readonly Operation[] = ['unfilter', 'un-ai'];
+
+function isWay(value: unknown): value is Way {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as { id?: unknown; probe?: unknown };
+  return typeof candidate.id === 'string' && typeof candidate.probe === 'function';
+}
+
+function wayNumber(id: string): number {
+  const match = /^W(\d+)$/.exec(id);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+/** Puts ways in way order: W1, W2, ... W10; anything else after, by id. Two ways with one id is an error. */
+export function orderWays(candidates: Iterable<unknown>): Way[] {
+  const ways: Way[] = [];
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    if (!isWay(candidate)) continue;
+    if (seen.has(candidate.id)) throw new Error(`way ${candidate.id} is registered twice`);
+    seen.add(candidate.id);
+    ways.push(candidate);
+  }
+  return ways.sort((a, b) => wayNumber(a.id) - wayNumber(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** The ways in src/ways/registry.ts, in way order. */
+export function registeredWays(): Way[] {
+  return orderWays(Object.values(registry as Record<string, unknown>));
+}
+
+const UNSETTLED: Record<Operation, { condition: string; requirement: string }> = {
+  unfilter: {
+    condition:
+      'Nothing in reach proves what this file was before a filter was applied, or whether one was applied.',
+    requirement:
+      'The file as it was before any filter: the original kept by the device or app that made this one, ' +
+      'or a copy whose own record states its history. Whoever took or edited it holds that.',
+  },
+  'un-ai': {
+    condition:
+      'Nothing in reach proves what this file was before an AI transform, or whether one was applied.',
+    requirement:
+      'The file as it was before any AI step: the original kept by the device or app that made this one, ' +
+      'or a copy whose own record states its history. Whoever took, edited or generated it holds that.',
+  },
+};
+
+function checkFinding(way: Way, finding: unknown): Finding {
+  if (typeof finding !== 'object' || finding === null) throw new Error('a finding is not an object');
+  const f = finding as Partial<Finding>;
+  if (f.way !== way.id) throw new Error(`a finding names way ${String(f.way)}`);
+  if (!OPERATIONS.includes(f.operation as Operation)) throw new Error(`a finding names operation ${String(f.operation)}`);
+  if (!STATES.includes(f.state as State)) throw new Error(`a finding names state ${String(f.state)}`);
+  if (typeof f.condition !== 'string' || f.condition.length === 0) throw new Error('a finding has no condition');
+  if (!Array.isArray(f.evidence) || f.evidence.some((line) => typeof line !== 'string')) {
+    throw new Error('a finding has no evidence list');
+  }
+  if (f.output !== undefined) {
+    if (f.state !== 'DETERMINISTIC_COMPLIANCE') throw new Error(`a finding returns an output with state ${f.state}`);
+    if (!(f.output.bytes instanceof Uint8Array) || typeof f.output.mime !== 'string' || typeof f.output.note !== 'string') {
+      throw new Error('a finding returns a malformed output');
+    }
+  }
+  return f as Finding;
+}
+
+function settle(operation: Operation, findings: Finding[], container: Container, probed: string[]): Verdict {
+  const of = (state: State) => findings.filter((f) => f.state === state);
+
+  const compliant = of('DETERMINISTIC_COMPLIANCE');
+  if (compliant.length > 0) {
+    return { operation, state: 'DETERMINISTIC_COMPLIANCE', deciding: compliant, findings };
+  }
+  const violating = of('DETERMINISTIC_VIOLATION');
+  if (violating.length > 0) {
+    return { operation, state: 'DETERMINISTIC_VIOLATION', deciding: violating, findings };
+  }
+  const unreadable = of('INVALID_INPUT');
+  if (findings.length > 0 && unreadable.length === findings.length) {
+    return { operation, state: 'INVALID_INPUT', deciding: unreadable, findings };
+  }
+  const unsettled = of('NO_DETERMINISTIC_OUTCOME');
+  if (unsettled.length > 0) {
+    return { operation, state: 'NO_DETERMINISTIC_OUTCOME', deciding: unsettled, findings };
+  }
+  const own: Finding = {
+    way: 'gate',
+    operation,
+    state: 'NO_DETERMINISTIC_OUTCOME',
+    condition: UNSETTLED[operation].condition,
+    evidence: [
+      `container: ${container.detail}`,
+      probed.length > 0 ? `ways probed, none with a finding: ${probed.join(', ')}` : 'ways registered: none',
+    ],
+    requirement: UNSETTLED[operation].requirement,
+  };
+  return { operation, state: 'NO_DETERMINISTIC_OUTCOME', deciding: [own], findings: [...findings, own] };
+}
+
+function invalid(operation: Operation, reason: string, head: Uint8Array): Verdict {
+  const own: Finding = {
+    way: 'gate',
+    operation,
+    state: 'INVALID_INPUT',
+    condition: `Not a readable picture or video: ${reason}.`,
+    evidence: head.length > 0 ? [`first bytes: ${hex(head)}`] : ['length: 0 bytes'],
+    requirement: `A picture or video file in one of these containers: ${ACCEPTED}.`,
+  };
+  return { operation, state: 'INVALID_INPUT', deciding: [own], findings: [own] };
+}
+
+/**
+ * Answers both operations for one file.
+ * COMPLIANCE if any way returns it (every successful way is kept, in way order); else VIOLATION if any way
+ * proves it; else INVALID_INPUT if the container is not a picture or video, or every way that reported could
+ * not read it; else NO_DETERMINISTIC_OUTCOME.
+ */
+export async function gate(input: MediaInput, ways: readonly Way[] = registeredWays()): Promise<GateResult> {
+  const head = await input.read(0, HEAD_LENGTH);
+  const detection = detect(head);
+  if (!detection.ok) {
+    return {
+      name: input.name,
+      size: input.size,
+      probed: [],
+      unfilter: invalid('unfilter', detection.reason, head),
+      unAi: invalid('un-ai', detection.reason, head),
+    };
+  }
+  const container = detection.container;
+  const probing: MediaInput = { ...input, read: input.read.bind(input), container };
+
+  const findings: Finding[] = [];
+  const probed: string[] = [];
+  for (const way of orderWays(ways)) {
+    probed.push(way.id);
+    try {
+      const returned = await way.probe(probing);
+      if (!Array.isArray(returned)) throw new Error('probe did not return a list of findings');
+      findings.push(...returned.map((finding) => checkFinding(way, finding)));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      for (const operation of OPERATIONS) {
+        findings.push({
+          way: way.id,
+          operation,
+          state: 'NO_DETERMINISTIC_OUTCOME',
+          condition: `Way ${way.id} failed while reading the file: ${message}.`,
+          evidence: [],
+          requirement: `A corrected way ${way.id}. This is a defect in fishifry, not a property of the file.`,
+        });
+      }
+    }
+  }
+
+  const forOperation = (operation: Operation) => findings.filter((f) => f.operation === operation);
+  return {
+    name: input.name,
+    size: input.size,
+    container,
+    probed,
+    unfilter: settle('unfilter', forOperation('unfilter'), container, probed),
+    unAi: settle('un-ai', forOperation('un-ai'), container, probed),
+  };
+}

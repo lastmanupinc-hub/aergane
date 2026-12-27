@@ -1,0 +1,104 @@
+// The contract of the portable core (F-0005). One module per way; the gate turns their findings into a verdict.
+
+export type State =
+  | 'DETERMINISTIC_COMPLIANCE'
+  | 'DETERMINISTIC_VIOLATION'
+  | 'NO_DETERMINISTIC_OUTCOME'
+  | 'INVALID_INPUT';
+
+export type Operation = 'unfilter' | 'un-ai';
+
+export interface Output {
+  bytes: Uint8Array;
+  mime: string;
+  note: string;
+}
+
+export interface Finding {
+  /** 'W1' ... for a way; 'gate' for a finding the gate itself writes. */
+  way: string;
+  operation: Operation;
+  state: State;
+  /** The precise condition, in words. */
+  condition: string;
+  /** What in the file or library proves it. */
+  evidence: string[];
+  /** For a refusal: what would clear it and who holds it. */
+  requirement?: string;
+  /** Only with DETERMINISTIC_COMPLIANCE. */
+  output?: Output;
+}
+
+export interface Way {
+  id: string;
+  probe(input: MediaInput): Promise<Finding[]>;
+}
+
+export type Kind = 'picture' | 'video';
+
+export type Format =
+  | 'jpeg'
+  | 'png'
+  | 'gif'
+  | 'webp'
+  | 'tiff'
+  | 'dng'
+  | 'heif'
+  | 'avif'
+  | 'mp4'
+  | 'mov'
+  | 'webm'
+  | 'matroska';
+
+/** What the first bytes of the file say it is. */
+export interface Container {
+  format: Format;
+  kind: Kind;
+  mime: string;
+  /** The signature that decided it, in words. */
+  detail: string;
+}
+
+/**
+ * The device side that a way may need (the photo library for W1, the camera for W4).
+ * Absent on the web and until a native plugin provides it. `call` is the one entry point,
+ * so a way can add native methods without this type changing.
+ */
+export interface PlatformBridge {
+  platform: 'android' | 'ios';
+  call<T>(method: string, args?: Record<string, unknown>): Promise<T>;
+}
+
+/** One picked file. Random access, so a way can parse a large video without holding it in memory. */
+export interface MediaInput {
+  name: string;
+  /** Length in bytes. */
+  size: number;
+  /** Bytes [offset, offset + length), shorter at the end of the file, empty past it. */
+  read(offset: number, length: number): Promise<Uint8Array>;
+  /** Set by the gate before any way is probed. */
+  container?: Container;
+  /** The device library's reference for this item (asset id, content URI) when it was picked from the library. */
+  ref?: string;
+  platform?: PlatformBridge;
+}
+
+export interface Verdict {
+  operation: Operation;
+  state: State;
+  /** The findings that decide the state, in way order. With COMPLIANCE: every successful way. */
+  deciding: Finding[];
+  /** Every finding for this operation, in way order. */
+  findings: Finding[];
+}
+
+export interface GateResult {
+  name: string;
+  size: number;
+  /** Absent when the file is not a readable picture or video. */
+  container?: Container;
+  /** Ids of the ways that were probed, in order. */
+  probed: string[];
+  unfilter: Verdict;
+  unAi: Verdict;
+}

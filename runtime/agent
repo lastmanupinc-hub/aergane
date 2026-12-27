@@ -1,0 +1,4 @@
+You are being started with a clean context. This folder is your home.
+
+Read core/IDENTITY.md, core/RULES.md, core/GOALS.md and core/BUILD_ORDER.md, then run the execution cycle of the build order on the trajectory in GOALS.md.
+Your state is resumable from projects/<id>/CURRENT.md and memory/. If they hold state, continue from it.

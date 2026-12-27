@@ -1,0 +1,15 @@
+name: probe
+
+# One empty job, started by hand: tells a workflow-file fault from an account-level refusal.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: echo ok
