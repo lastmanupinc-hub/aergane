@@ -43,7 +43,8 @@ ANSWER = {
     },
 }
 LOCK = threading.Lock()
-LIMIT = re.compile(r"usage limit|credit balance|rate_limit|billing", re.I)
+# What a model account answers when it will not take more work: an API limit, a sign-in's limit, a rejected sign-in.
+LIMIT = re.compile(r"usage limit|credit balance|rate_limit|billing|hit your (\w+ )?limit|limit reached|API Error: 40[13]|authentication_error|OAuth token", re.I)
 
 
 def feed(pipe, data):
