@@ -131,6 +131,7 @@ class LoopTest(unittest.TestCase):
 
     def test_it_sleeps_on_a_sign_ins_limit_and_on_a_rejected_sign_in(self):
         for said in ("You have hit your limit, resets 8am", "Claude usage limit reached", "API Error: 401 authentication_error", "OAuth token has expired"):
+            (self.box / "primary.n").unlink(missing_ok=True)
             out, _ = self.go({"primary": [{"error": said}]})
             self.assertIn("asleep", out, said)
 
